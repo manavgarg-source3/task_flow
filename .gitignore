@@ -23,3 +23,4 @@ a.out
 # Android signing material (keep the standard debug key)
 *.keystore
 !debug.keystore
+**/.bundle/
