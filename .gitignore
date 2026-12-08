@@ -1,0 +1,25 @@
+﻿# Dependencies and generated output
+**/node_modules/
+**/dist/
+**/build/
+**/coverage/
+**/.gradle/
+**/.cxx/
+**/.kotlin/
+**/Pods/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+**/local.properties
+**/google-services.json
+
+# Logs and temporary files
+*.log
+a.out
+.DS_Store
+
+# Android signing material (keep the standard debug key)
+*.keystore
+!debug.keystore
