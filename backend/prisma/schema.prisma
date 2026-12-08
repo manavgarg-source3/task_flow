@@ -1,0 +1,796 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  EMPLOYEE
+}
+
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ActivityType {
+  TASK_CREATED
+  TASK_UPDATED
+  DEADLINE_CHANGED
+  TASK_REASSIGNED
+  TASK_CANCELLED
+  TASK_STARTED
+  PROGRESS_UPDATED
+  WORK_SUBMITTED
+  SUBMISSION_APPROVED
+  SUBMISSION_REJECTED
+  WORK_RESUBMITTED
+  EMPLOYEE_CREATED
+  EMPLOYEE_ACTIVATED
+  EMPLOYEE_DEACTIVATED
+  EMPLOYEE_PROFILE_UPDATED
+  BUZZER_SENT
+  BUZZER_ACKNOWLEDGED
+  BUZZER_CANCELLED
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  DEADLINE_APPROACHING
+  TASK_UPDATED
+  SUBMISSION_APPROVED
+  SUBMISSION_REJECTED
+  ADMIN_FEEDBACK
+  TASK_CANCELLED
+  TASK_STARTED
+  PROGRESS_UPDATED
+  WORK_SUBMITTED
+  DEADLINE_MISSED
+  WORK_RESUBMITTED
+  BUZZER_CALL
+  PERSONAL_MONTHLY_REPORT
+  ORGANIZATION_MONTHLY_REPORT
+  EMPLOYEE_BREAK_STARTED
+  EMPLOYEE_BREAK_ENDED
+}
+
+enum BuzzerStatus {
+  PENDING
+  ACKNOWLEDGED
+  EXPIRED
+  CANCELLED
+  FAILED
+}
+
+enum BuzzerPace {
+  SLOW
+  NORMAL
+  FAST
+}
+
+enum LinkKind {
+  REFERENCE
+  SUBMISSION
+}
+
+enum SubmissionDecision {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OutboxChannel {
+  FCM
+  RESEND
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  DEAD_LETTER
+}
+
+enum AssignmentRole {
+  LEAD
+  MEMBER
+}
+
+enum PersonalTaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PersonalTaskPriority {
+  URGENT
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum PersonalTaskActivityType {
+  TASK_CREATED
+  TASK_UPDATED
+  TASK_STARTED
+  TASK_COMPLETED
+  TASK_REOPENED
+  TASK_CANCELLED
+  TASK_RESCHEDULED
+  RECURRENCE_CREATED
+  RECURRENCE_UPDATED
+  RECURRENCE_PAUSED
+  RECURRENCE_RESUMED
+  RECURRENCE_STOPPED
+  OCCURRENCE_COMPLETED
+  OCCURRENCE_SKIPPED
+  OCCURRENCE_RESCHEDULED
+  REMINDER_SNOOZED
+  REMINDER_DISMISSED
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  CUSTOM
+}
+
+enum CustomRecurrenceUnit {
+  DAYS
+  WEEKS
+  MONTHS
+}
+
+enum MonthlyRecurrenceRule {
+  CLAMP_TO_MONTH_END
+  SKIP_MISSING_DAY
+}
+
+enum PersonalOccurrenceStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+  CANCELLED
+}
+
+enum PersonalReminderOffsetType {
+  AT_TIME
+  MINUTES_5
+  MINUTES_10
+  MINUTES_15
+  MINUTES_30
+  HOURS_1
+  DAYS_1
+  CUSTOM
+}
+
+enum PersonalReminderStatus {
+  PENDING
+  PROCESSING
+  SENT
+  SNOOZED
+  DISMISSED
+  CANCELLED
+  FAILED
+  DEAD_LETTER
+}
+
+enum MonthlyReportType {
+  EMPLOYEE_MONTHLY
+  ADMIN_ORG_MONTHLY
+}
+
+enum MonthlyReportStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  DEAD_LETTER
+}
+
+enum AvailabilityStatus {
+  UNCONFIRMED
+  AVAILABLE
+  ON_BREAK
+}
+
+enum ConnectionPresenceStatus {
+  ONLINE
+  OFFLINE
+}
+
+enum BreakType {
+  LUNCH
+  TEA_BREAK
+  PERSONAL
+  OTHER
+}
+
+enum BreakSessionStatus {
+  ACTIVE
+  COMPLETED
+}
+
+enum AvailabilityEventType {
+  AVAILABILITY_INITIALIZED
+  MARKED_AVAILABLE
+  BREAK_STARTED
+  BREAK_ENDED
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  organizationId     String    @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  email              String    @unique @db.VarChar(255)
+  passwordHash       String    @db.VarChar(255)
+  fullName           String    @db.VarChar(120)
+  phone              String?   @db.VarChar(30)
+  jobTitle           String?   @db.VarChar(120)
+  role               UserRole  @default(EMPLOYEE)
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(true)
+  lastLoginAt        DateTime? @db.Timestamptz(6)
+  createdById        String?   @db.Uuid
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(6)
+
+  createdBy           User?                   @relation("UserCreatedBy", fields: [createdById], references: [id])
+  createdEmployees    User[]                  @relation("UserCreatedBy")
+  assignedTasks       Task[]                  @relation("TaskAssignee")
+  taskAssignments     TaskAssignment[]        @relation("TaskAssignments")
+  createdTasks        Task[]                  @relation("TaskCreator")
+  submissions         TaskSubmission[]        @relation("SubmissionAuthor")
+  reviewedSubmissions TaskSubmission[]        @relation("SubmissionReviewer")
+  activities          TaskActivity[]          @relation("ActivityActor")
+  targetedActivities  TaskActivity[]          @relation("ActivityTargetUser")
+  notifications       Notification[]
+  notificationOutbox  NotificationOutbox[]
+  notificationPref    NotificationPreference?
+  refreshTokens       RefreshToken[]
+  deviceTokens        DeviceToken[]
+  passwordResets      PasswordResetToken[]
+  invitationTokens    EmployeeInvitationToken[]
+  sentBuzzerCalls       BuzzerCall[]             @relation("BuzzerSender")
+  receivedBuzzerCalls   BuzzerCall[]             @relation("BuzzerRecipient")
+  personalTasks         PersonalTask[]           @relation("PersonalTaskOwner")
+  personalCategories    PersonalTaskCategory[]   @relation("PersonalCategoryOwner")
+  personalTaskActivity  PersonalTaskActivity[]   @relation("PersonalActivityUser")
+  personalRecurrences   PersonalTaskRecurrence[] @relation("PersonalRecurrenceOwner")
+  personalOccurrences   PersonalTaskOccurrence[] @relation("PersonalOccurrenceOwner")
+  personalReminders     PersonalTaskReminder[]   @relation("PersonalReminderOwner")
+  monthlyReportDeliveries MonthlyReportDelivery[]
+  availability            EmployeeAvailability?
+  breakSessions           EmployeeBreakSession[]
+  availabilityEvents      EmployeeAvailabilityEvent[]
+
+  @@index([role, isActive])
+  @@index([organizationId, role, isActive])
+  @@index([fullName])
+}
+
+model Task {
+  id                 String       @id @default(uuid()) @db.Uuid
+  title              String       @db.VarChar(200)
+  description        String       @db.Text
+  instructions       String?      @db.Text
+  status             TaskStatus   @default(NOT_STARTED)
+  priority           TaskPriority @default(MEDIUM)
+  startDate          DateTime     @db.Timestamptz(6)
+  submissionDeadline DateTime     @db.Timestamptz(6)
+  assignedAt         DateTime     @default(now()) @db.Timestamptz(6)
+  startedAt          DateTime?    @db.Timestamptz(6)
+  lastSubmittedAt    DateTime?    @db.Timestamptz(6)
+  approvedAt         DateTime?    @db.Timestamptz(6)
+  cancelledAt        DateTime?    @db.Timestamptz(6)
+  cancellationReason String?      @db.Text
+  revisionCount      Int          @default(0)
+  progressPercent    Int?         @db.SmallInt
+  clientRequestId    String?      @unique @db.VarChar(64)
+
+  reminderSentAt     DateTime?    @db.Timestamptz(6)
+  overdueAlertSentAt DateTime?    @db.Timestamptz(6)
+
+  assigneeId         String       @db.Uuid
+  createdById        String       @db.Uuid
+  createdAt          DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @db.Timestamptz(6)
+
+  assignee       User                 @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdBy      User                 @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  referenceLinks TaskLink[]           @relation("TaskReferenceLinks")
+  assignments    TaskAssignment[]
+  submissions    TaskSubmission[]
+  activities     TaskActivity[]
+  notifications  Notification[]
+  outboxEvents   NotificationOutbox[]
+
+  @@index([assigneeId, status])
+  @@index([status, submissionDeadline])
+  @@index([submissionDeadline])
+  @@index([createdById])
+  @@index([priority])
+}
+
+model TaskAssignment {
+  id              String         @id @default(uuid()) @db.Uuid
+  taskId          String         @db.Uuid
+  employeeId      String         @db.Uuid
+  assignmentRole  AssignmentRole @default(MEMBER)
+  status          TaskStatus     @default(NOT_STARTED)
+  progressPercent Int            @default(0) @db.SmallInt
+  assignedAt      DateTime       @default(now()) @db.Timestamptz(6)
+  startedAt       DateTime?      @db.Timestamptz(6)
+  lastSubmittedAt DateTime?      @db.Timestamptz(6)
+  approvedAt      DateTime?      @db.Timestamptz(6)
+  revisionCount   Int            @default(0)
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(6)
+
+  task        Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee    User             @relation("TaskAssignments", fields: [employeeId], references: [id], onDelete: Restrict)
+  submissions TaskSubmission[]
+
+  @@unique([taskId, employeeId])
+  @@index([employeeId, status, isActive])
+  @@index([taskId, assignmentRole])
+}
+
+model TaskSubmission {
+  id                    String             @id @default(uuid()) @db.Uuid
+  taskId                String             @db.Uuid
+  assignmentId          String?            @db.Uuid
+  submittedById         String             @db.Uuid
+  version               Int                @db.Integer
+  completionDescription String             @db.Text
+  progressRemarks       String?            @db.Text
+  isLateSubmission      Boolean            @default(false)
+  decision              SubmissionDecision @default(PENDING)
+  adminFeedback         String?            @db.Text
+  reviewedById          String?            @db.Uuid
+  reviewedAt            DateTime?          @db.Timestamptz(6)
+  clientRequestId       String?            @unique @db.VarChar(64)
+  submittedAt           DateTime           @default(now()) @db.Timestamptz(6)
+
+  task        Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignment  TaskAssignment? @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  submittedBy User            @relation("SubmissionAuthor", fields: [submittedById], references: [id], onDelete: Restrict)
+  reviewedBy  User?           @relation("SubmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  links       TaskLink[]      @relation("SubmissionLinks")
+
+  @@unique([taskId, submittedById, version])
+  @@index([assignmentId, version])
+  @@index([submittedById, submittedAt(sort: Desc)])
+  @@index([taskId, decision])
+}
+
+model TaskLink {
+  id           String   @id @default(uuid()) @db.Uuid
+  kind         LinkKind
+  url          String   @db.VarChar(2048)
+  label        String?  @db.VarChar(120)
+  domain       String   @db.VarChar(255)
+  taskId       String?  @db.Uuid
+  submissionId String?  @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  task       Task?           @relation("TaskReferenceLinks", fields: [taskId], references: [id], onDelete: Cascade)
+  submission TaskSubmission? @relation("SubmissionLinks", fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([submissionId])
+}
+
+model TaskActivity {
+  id           String       @id @default(uuid()) @db.Uuid
+  taskId       String?      @db.Uuid
+  targetUserId String?      @db.Uuid
+  actorId      String       @db.Uuid
+  type         ActivityType
+  summary      String       @db.VarChar(300)
+  metadata     Json?        @db.JsonB
+  createdAt    DateTime     @default(now()) @db.Timestamptz(6)
+
+  task       Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  targetUser User? @relation("ActivityTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  actor      User  @relation("ActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt(sort: Desc)])
+  @@index([targetUserId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  taskId    String?          @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(160)
+  body      String           @db.VarChar(500)
+  isRead    Boolean          @default(false)
+  readAt    DateTime?        @db.Timestamptz(6)
+  metadata  Json?            @db.JsonB
+  createdAt DateTime         @default(now()) @db.Timestamptz(6)
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model NotificationPreference {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @unique @db.Uuid
+  pushEnabled       Boolean  @default(true)
+  emailEnabled      Boolean  @default(true)
+  deadlineReminders Boolean  @default(true)
+  buzzerEnabled     Boolean  @default(true)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(128)
+  deviceId  String?   @db.VarChar(128)
+  expiresAt DateTime  @db.Timestamptz(6)
+  revokedAt DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model DeviceToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  fcmToken   String   @unique @db.VarChar(512)
+  platform   String   @db.VarChar(16)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  codeHash  String    @db.VarChar(128)
+  expiresAt DateTime  @db.Timestamptz(6)
+  usedAt    DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model EmployeeInvitationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(128)
+  expiresAt DateTime  @db.Timestamptz(6)
+  usedAt    DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model BuzzerCall {
+  id              String       @id @default(uuid()) @db.Uuid
+  senderId        String       @db.Uuid
+  recipientId     String       @db.Uuid
+  message         String?      @db.VarChar(240)
+  pace            BuzzerPace   @default(NORMAL)
+  status          BuzzerStatus @default(PENDING)
+  clientRequestId String?      @unique @db.VarChar(64)
+  pushSentAt      DateTime?    @db.Timestamptz(6)
+  failureReason   String?      @db.VarChar(500)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(6)
+  expiresAt       DateTime     @db.Timestamptz(6)
+  acknowledgedAt  DateTime?    @db.Timestamptz(6)
+  cancelledAt     DateTime?    @db.Timestamptz(6)
+
+  sender       User                 @relation("BuzzerSender", fields: [senderId], references: [id], onDelete: Restrict)
+  recipient    User                 @relation("BuzzerRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  outboxEvents NotificationOutbox[]
+
+  @@index([senderId, createdAt(sort: Desc)])
+  @@index([recipientId, status, createdAt(sort: Desc)])
+  @@index([senderId, recipientId, createdAt(sort: Desc)])
+  @@index([status, expiresAt])
+}
+
+model NotificationOutbox {
+  id                      String           @id @default(uuid()) @db.Uuid
+  idempotencyKey          String           @unique @db.VarChar(128)
+  userId                  String           @db.Uuid
+  taskId                  String?          @db.Uuid
+  buzzerCallId            String?          @db.Uuid
+  notificationId          String?          @db.Uuid
+  monthlyReportDeliveryId String?          @db.Uuid
+  channel                 OutboxChannel
+  eventType               NotificationType
+  status                  OutboxStatus     @default(PENDING)
+  payload                 Json             @db.JsonB
+  attempts                Int              @default(0) @db.SmallInt
+  maxAttempts             Int              @default(5) @db.SmallInt
+  nextRetryAt             DateTime         @default(now()) @db.Timestamptz(6)
+  lastAttemptAt           DateTime?        @db.Timestamptz(6)
+  lastError               String?          @db.Text
+  sentAt                  DateTime?        @db.Timestamptz(6)
+  createdAt               DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime         @updatedAt @db.Timestamptz(6)
+
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task                  Task?                  @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  buzzerCall            BuzzerCall?            @relation(fields: [buzzerCallId], references: [id], onDelete: Cascade)
+  monthlyReportDelivery MonthlyReportDelivery? @relation(fields: [monthlyReportDeliveryId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextRetryAt])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([buzzerCallId])
+  @@index([monthlyReportDeliveryId])
+}
+
+model MonthlyReportDelivery {
+  id                   String              @id @default(uuid()) @db.Uuid
+  recipientUserId      String              @db.Uuid
+  reportType           MonthlyReportType
+  reportingPeriodStart DateTime            @db.Timestamptz(6)
+  reportingPeriodEnd   DateTime            @db.Timestamptz(6)
+  timezone             String              @default("UTC") @db.VarChar(64)
+  status               MonthlyReportStatus @default(PENDING)
+  idempotencyKey       String              @unique @db.VarChar(128)
+  lastError            String?             @db.VarChar(500)
+  generatedAt          DateTime?           @db.Timestamptz(6)
+  sentAt               DateTime?           @db.Timestamptz(6)
+  failedAt             DateTime?           @db.Timestamptz(6)
+  createdAt            DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime            @updatedAt @db.Timestamptz(6)
+
+  recipientUser User                 @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  outboxEvents  NotificationOutbox[]
+
+  @@unique([reportType, recipientUserId, reportingPeriodStart])
+  @@index([status, createdAt])
+  @@index([recipientUserId, reportingPeriodStart])
+}
+
+model PersonalTaskCategory {
+  id             String   @id @default(uuid()) @db.Uuid
+  ownerId        String   @db.Uuid
+  name           String   @db.VarChar(60)
+  nameNormalized String   @db.VarChar(60)
+  color          String   @default("#75816B") @db.VarChar(20)
+  icon           String   @default("folder") @db.VarChar(40)
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  owner User           @relation("PersonalCategoryOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  tasks PersonalTask[]
+
+  @@unique([ownerId, nameNormalized])
+  @@index([ownerId, isDefault])
+}
+
+model PersonalTask {
+  id                       String               @id @default(uuid()) @db.Uuid
+  ownerId                  String               @db.Uuid
+  categoryId               String?              @db.Uuid
+  title                    String               @db.VarChar(180)
+  description              String?              @db.Text
+  priority                 PersonalTaskPriority @default(NORMAL)
+  status                   PersonalTaskStatus   @default(NOT_STARTED)
+  startAt                  DateTime?            @db.Timestamptz(6)
+  dueAt                    DateTime?            @db.Timestamptz(6)
+  estimatedDurationMinutes Int?
+  completedAt              DateTime?            @db.Timestamptz(6)
+  cancelledAt              DateTime?            @db.Timestamptz(6)
+  clientRequestId          String?              @unique @db.VarChar(64)
+  createdAt                DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime             @updatedAt @db.Timestamptz(6)
+
+  owner       User                    @relation("PersonalTaskOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  category    PersonalTaskCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  activities  PersonalTaskActivity[]
+  recurrence  PersonalTaskRecurrence?
+  occurrences PersonalTaskOccurrence[]
+
+  @@index([ownerId, status, dueAt])
+  @@index([ownerId, categoryId])
+  @@index([ownerId, priority])
+  @@index([ownerId, createdAt(sort: Desc)])
+}
+
+model PersonalTaskRecurrence {
+  id                     String                @id @default(uuid()) @db.Uuid
+  personalTaskId         String                @unique @db.Uuid
+  ownerId                String                @db.Uuid
+  frequency              RecurrenceFrequency
+  interval               Int                   @default(1)
+  weekdays               Int[]                 @default([])
+  dayOfMonth             Int?
+  monthlyRule            MonthlyRecurrenceRule @default(CLAMP_TO_MONTH_END)
+  customUnit             CustomRecurrenceUnit?
+  timeOfDayMinutes       Int                   @default(540)
+  durationMinutes        Int?
+  startDate              DateTime              @db.Timestamptz(6)
+  endDate                DateTime?             @db.Timestamptz(6)
+  timezone               String                @default("UTC") @db.VarChar(64)
+  defaultReminderOffsets Json?                 @db.JsonB
+  horizonDays            Int                   @default(30)
+  isActive               Boolean               @default(true)
+  pausedAt               DateTime?             @db.Timestamptz(6)
+  lastGeneratedAt        DateTime?             @db.Timestamptz(6)
+  nextOccurrenceAt       DateTime?             @db.Timestamptz(6)
+  createdAt              DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime              @updatedAt @db.Timestamptz(6)
+
+  personalTask PersonalTask             @relation(fields: [personalTaskId], references: [id], onDelete: Cascade)
+  owner        User                     @relation("PersonalRecurrenceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  occurrences  PersonalTaskOccurrence[]
+
+  @@index([isActive, nextOccurrenceAt])
+  @@index([ownerId, isActive])
+}
+
+model PersonalTaskOccurrence {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  personalTaskId      String                   @db.Uuid
+  ownerId             String                   @db.Uuid
+  recurrenceId        String?                  @db.Uuid
+  scheduledFor        DateTime                 @db.Timestamptz(6)
+  dueAt               DateTime?                @db.Timestamptz(6)
+  status              PersonalOccurrenceStatus @default(PENDING)
+  titleOverride       String?                  @db.VarChar(180)
+  descriptionOverride String?                  @db.Text
+  priorityOverride    PersonalTaskPriority?
+  isCustomized        Boolean                  @default(false)
+  completedAt         DateTime?                @db.Timestamptz(6)
+  skippedAt           DateTime?                @db.Timestamptz(6)
+  cancelledAt         DateTime?                @db.Timestamptz(6)
+  notes               String?                  @db.Text
+  createdAt           DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime                 @updatedAt @db.Timestamptz(6)
+
+  personalTask PersonalTask            @relation(fields: [personalTaskId], references: [id], onDelete: Cascade)
+  owner        User                    @relation("PersonalOccurrenceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  recurrence   PersonalTaskRecurrence? @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
+  reminders    PersonalTaskReminder[]
+
+  @@unique([recurrenceId, scheduledFor])
+  @@index([ownerId, scheduledFor])
+  @@index([ownerId, status, scheduledFor])
+  @@index([personalTaskId, scheduledFor])
+}
+
+model PersonalTaskReminder {
+  id               String                     @id @default(uuid()) @db.Uuid
+  occurrenceId     String                     @db.Uuid
+  ownerId          String                     @db.Uuid
+  offsetType       PersonalReminderOffsetType @default(MINUTES_15)
+  offsetMinutes    Int?
+  reminderAt       DateTime                   @db.Timestamptz(6)
+  status           PersonalReminderStatus     @default(PENDING)
+  snoozedUntil     DateTime?                  @db.Timestamptz(6)
+  localScheduledAt DateTime?                  @db.Timestamptz(6)
+  attempts         Int                        @default(0) @db.SmallInt
+  maxAttempts      Int                        @default(5) @db.SmallInt
+  nextRetryAt      DateTime?                  @db.Timestamptz(6)
+  lastAttemptAt    DateTime?                  @db.Timestamptz(6)
+  lastError        String?                    @db.VarChar(500)
+  deliveredAt      DateTime?                  @db.Timestamptz(6)
+  dismissedAt      DateTime?                  @db.Timestamptz(6)
+  createdAt        DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime                   @updatedAt @db.Timestamptz(6)
+
+  occurrence PersonalTaskOccurrence @relation(fields: [occurrenceId], references: [id], onDelete: Cascade)
+  owner      User                   @relation("PersonalReminderOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([occurrenceId, offsetType, reminderAt])
+  @@index([status, reminderAt])
+  @@index([status, nextRetryAt])
+  @@index([ownerId, status, reminderAt])
+  @@index([occurrenceId])
+}
+
+model PersonalTaskActivity {
+  id             String                   @id @default(uuid()) @db.Uuid
+  personalTaskId String                   @db.Uuid
+  userId         String                   @db.Uuid
+  activityType   PersonalTaskActivityType
+  previousValues Json?                    @db.JsonB
+  newValues      Json?                    @db.JsonB
+  createdAt      DateTime                 @default(now()) @db.Timestamptz(6)
+
+  personalTask PersonalTask @relation(fields: [personalTaskId], references: [id], onDelete: Cascade)
+  user         User         @relation("PersonalActivityUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([personalTaskId, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model EmployeeAvailability {
+  id               String                   @id @default(uuid()) @db.Uuid
+  userId           String                   @unique @db.Uuid
+  status           AvailabilityStatus       @default(UNCONFIRMED)
+  activeBreakId    String?                  @unique @db.Uuid
+  connectionStatus ConnectionPresenceStatus @default(OFFLINE)
+  lastSeenAt       DateTime?                @db.Timestamptz(6)
+  statusUpdatedAt  DateTime                 @default(now()) @db.Timestamptz(6)
+  createdAt        DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime                 @updatedAt @db.Timestamptz(6)
+
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeBreak EmployeeBreakSession? @relation("ActiveBreakSession", fields: [activeBreakId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([connectionStatus])
+}
+
+model EmployeeBreakSession {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @db.Uuid
+  breakType        BreakType
+  startedAt        DateTime           @default(now()) @db.Timestamptz(6)
+  expectedReturnAt DateTime?          @db.Timestamptz(6)
+  returnedAt       DateTime?          @db.Timestamptz(6)
+  durationSeconds  Int?
+  status           BreakSessionStatus @default(ACTIVE)
+  createdAt        DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime           @updatedAt @db.Timestamptz(6)
+
+  user               User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeAvailability EmployeeAvailability?       @relation("ActiveBreakSession")
+  events             EmployeeAvailabilityEvent[]
+
+  @@index([userId, startedAt(sort: Desc)])
+  @@index([userId, status])
+}
+
+model EmployeeAvailabilityEvent {
+  id             String                @id @default(uuid()) @db.Uuid
+  userId         String                @db.Uuid
+  eventType      AvailabilityEventType
+  previousStatus AvailabilityStatus?
+  newStatus      AvailabilityStatus
+  breakSessionId String?               @db.Uuid
+  breakType      BreakType?
+  metadata       Json?                 @db.JsonB
+  createdAt      DateTime              @default(now()) @db.Timestamptz(6)
+
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  breakSession EmployeeBreakSession? @relation(fields: [breakSessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+}

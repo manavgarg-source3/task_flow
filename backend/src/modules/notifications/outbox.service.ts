@@ -1,0 +1,164 @@
+import crypto from 'crypto';
+import { NotificationType, OutboxChannel, Prisma } from '@prisma/client';
+
+export interface EnqueueNotificationInput {
+  userId: string;
+  taskId?: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  dedupKey: string;
+  taskTitle?: string;
+  teamLeadName?: string;
+  teamMembers?: string[];
+  targetScreen?: 'TaskDetails' | 'SubmissionReview';
+  sendEmail?: boolean;
+  isDeadlineEvent?: boolean;
+}
+
+const EMAIL_ELIGIBLE_TYPES = new Set<NotificationType>([
+  'TASK_ASSIGNED',
+  'TASK_CANCELLED',
+  'SUBMISSION_APPROVED',
+  'SUBMISSION_REJECTED',
+  'WORK_SUBMITTED',
+  'WORK_RESUBMITTED',
+  'DEADLINE_APPROACHING',
+  'DEADLINE_MISSED',
+]);
+
+export async function enqueueNotification(
+  tx: Prisma.TransactionClient,
+  input: EnqueueNotificationInput,
+): Promise<{ notificationId: string }> {
+  const user = await tx.user.findUnique({
+    where: { id: input.userId },
+    select: {
+      id: true,
+      email: true,
+      isActive: true,
+      notificationPref: {
+        select: {
+          pushEnabled: true,
+          emailEnabled: true,
+          deadlineReminders: true,
+        },
+      },
+    },
+  });
+
+  if (!user) {
+    throw new Error(`Cannot enqueue notification: user ${input.userId} not found`);
+  }
+
+  // Always persist In-App notification regardless of external channel preferences
+  const notification = await tx.notification.create({
+    data: {
+      userId: input.userId,
+      taskId: input.taskId ?? null,
+      type: input.type,
+      title: input.title,
+      body: input.body,
+      metadata: {
+        ...(input.taskId ? { taskId: input.taskId } : {}),
+        ...(input.targetScreen ? { targetScreen: input.targetScreen } : {}),
+      },
+    },
+    select: { id: true },
+  });
+
+  if (!user.isActive) {
+    return { notificationId: notification.id };
+  }
+
+  const prefs = user.notificationPref ?? {
+    pushEnabled: true,
+    emailEnabled: true,
+    deadlineReminders: true,
+  };
+
+  if (input.isDeadlineEvent && !prefs.deadlineReminders) {
+    return { notificationId: notification.id };
+  }
+
+  const outboxRows: Prisma.NotificationOutboxCreateManyInput[] = [];
+
+  if (prefs.pushEnabled) {
+    outboxRows.push({
+      idempotencyKey: crypto
+        .createHash('sha256')
+        .update(`${input.dedupKey}:${input.userId}:FCM`)
+        .digest('hex'),
+      userId: input.userId,
+      taskId: input.taskId ?? null,
+      notificationId: notification.id,
+      channel: OutboxChannel.FCM,
+      eventType: input.type,
+      status: 'PENDING',
+      payload: {
+        title: input.title,
+        body: input.body,
+        data: {
+          type: input.type,
+          ...(input.taskId ? { taskId: input.taskId } : {}),
+          ...(input.targetScreen ? { targetScreen: input.targetScreen } : {}),
+        },
+      },
+    });
+  }
+
+  const shouldSendEmail =
+    prefs.emailEnabled &&
+    (input.sendEmail ?? EMAIL_ELIGIBLE_TYPES.has(input.type));
+
+  if (shouldSendEmail) {
+    outboxRows.push({
+      idempotencyKey: crypto
+        .createHash('sha256')
+        .update(`${input.dedupKey}:${input.userId}:RESEND`)
+        .digest('hex'),
+      userId: input.userId,
+      taskId: input.taskId ?? null,
+      notificationId: notification.id,
+      channel: OutboxChannel.RESEND,
+      eventType: input.type,
+      status: 'PENDING',
+      payload: {
+        to: user.email,
+        title: input.title,
+        body: input.body,
+        ...(input.taskTitle ? { taskTitle: input.taskTitle } : {}),
+        ...(input.teamLeadName ? { teamLeadName: input.teamLeadName } : {}),
+        ...(input.teamMembers && input.teamMembers.length > 0
+          ? { teamMembers: input.teamMembers }
+          : {}),
+      },
+    });
+  }
+
+  if (outboxRows.length > 0) {
+    await tx.notificationOutbox.createMany({
+      data: outboxRows,
+      skipDuplicates: true,
+    });
+  }
+
+  return { notificationId: notification.id };
+}
+
+export async function enqueueAdminNotifications(
+  tx: Prisma.TransactionClient,
+  input: Omit<EnqueueNotificationInput, 'userId'>,
+): Promise<void> {
+  const admins = await tx.user.findMany({
+    where: { role: 'ADMIN', isActive: true },
+    select: { id: true },
+  });
+
+  for (const admin of admins) {
+    await enqueueNotification(tx, {
+      ...input,
+      userId: admin.id,
+    });
+  }
+}
