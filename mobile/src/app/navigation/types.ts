@@ -1,0 +1,77 @@
+import { TaskStatus } from '../../types/domain';
+
+export type AuthStackParamList = {
+  Login: undefined;
+  ForgotPassword: { prefillEmail?: string } | undefined;
+  ResetPassword: { email: string };
+};
+
+export type AdminTabParamList = {
+  Overview: undefined;
+  Tasks: { initialFilter?: 'ALL' | 'SUBMITTED' | 'OVERDUE' | 'IN_PROGRESS' | 'NOT_STARTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' } | undefined;
+  Employees: undefined;
+  Activity: undefined;
+  Profile: undefined;
+};
+
+export type AdminStackParamList = {
+  AdminTabs: undefined;
+  CreateTask: { preselectedEmployeeId?: string } | undefined;
+  EditTask: { taskId: string };
+  AdminTaskDetails: { taskId: string };
+  SubmissionReview: { taskId: string };
+  AddEmployee: undefined;
+  EmployeeDetails: { employeeId: string };
+  EmployeePerformance: { employeeId: string };
+  AdminAvailability: undefined;
+  AdminEmployeeAvailability: { employeeId: string };
+  CallEmployee: { preselectedEmployeeId?: string } | undefined;
+  NotificationCenter: undefined;
+  PersonalProductivity: undefined;
+  PersonalTaskList: { initialView?: import('../../services/personalTasksService').PersonalTaskViewFilter } | undefined;
+  PersonalTaskForm: { taskId?: string; recurrenceOnly?: boolean } | undefined;
+  PersonalTaskDetails: { taskId: string };
+  PersonalOccurrenceDetails: { occurrenceId: string };
+  PersonalCategories: undefined;
+  PersonalAnalytics: undefined;
+  PersonalMonthlyReport: undefined;
+  AdminOrgAnalytics: undefined;
+  AdminOrgMonthlyReport: undefined;
+  Settings: undefined;
+  ChangePassword: undefined;
+};
+
+export type EmployeeTabParamList = {
+  Home: undefined;
+  MyTasks: { initialFilter?: 'TODAY' | 'UPCOMING' | 'PREVIOUS' | 'OVERDUE' | 'ALL' } | undefined;
+  Notifications: undefined;
+  Profile: undefined;
+};
+
+export type EmployeeStackParamList = {
+  EmployeeTabs: undefined;
+  EmployeeTaskDetails: { taskId: string };
+  ProgressUpdate: { taskId: string };
+  WorkSubmission: { taskId: string };
+  SubmissionHistory: undefined;
+  RejectedTasks: undefined;
+  BuzzerCall: { buzzerId?: string } | undefined;
+  PersonalProductivity: undefined;
+  PersonalTaskList: { initialView?: import('../../services/personalTasksService').PersonalTaskViewFilter } | undefined;
+  PersonalTaskForm: { taskId?: string; recurrenceOnly?: boolean } | undefined;
+  PersonalTaskDetails: { taskId: string };
+  PersonalOccurrenceDetails: { occurrenceId: string };
+  PersonalCategories: undefined;
+  PersonalAnalytics: undefined;
+  PersonalMonthlyReport: undefined;
+  EmployeeOrgAnalytics: undefined;
+  EmployeeBreakHistory: undefined;
+  Settings: undefined;
+  ChangePassword: undefined;
+};
+
+export type AdminTaskFilterKey =
+  | 'ALL'
+  | 'SUBMITTED'
+  | 'OVERDUE'
+  | TaskStatus;

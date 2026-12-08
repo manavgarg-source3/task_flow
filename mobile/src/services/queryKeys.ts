@@ -1,0 +1,84 @@
+export const queryKeys = {
+  adminDashboard: ['admin', 'dashboard'] as const,
+  adminEmployees: (params?: Record<string, unknown>) =>
+    ['admin', 'employees', params ?? {}] as const,
+  adminEmployeeDetail: (id: string) => ['admin', 'employees', id] as const,
+  adminEmployeePerformance: (id: string) =>
+    ['admin', 'employees', id, 'performance'] as const,
+  adminTasks: (params?: Record<string, unknown>) =>
+    ['admin', 'tasks', params ?? {}] as const,
+  adminTaskDetail: (id: string) => ['admin', 'tasks', id] as const,
+  adminActivity: (page?: number) => ['admin', 'activity', page ?? 1] as const,
+
+  employeeDashboard: ['employee', 'dashboard'] as const,
+  employeeTasks: (params?: Record<string, unknown>) =>
+    ['employee', 'tasks', params ?? {}] as const,
+  employeeTaskDetail: (id: string) => ['employee', 'tasks', id] as const,
+  employeeSubmissions: (page?: number) =>
+    ['employee', 'submissions', page ?? 1] as const,
+
+  notifications: (page?: number) => ['notifications', page ?? 1] as const,
+  notificationPreferences: ['notifications', 'preferences'] as const,
+
+  buzzerSent: (params?: Record<string, unknown>) =>
+    ['buzzer', 'sent', params ?? {}] as const,
+  buzzerReceived: (params?: Record<string, unknown>) =>
+    ['buzzer', 'received', params ?? {}] as const,
+  buzzerDetail: (id: string) => ['buzzer', 'detail', id] as const,
+
+  personalSummary: ['personal', 'summary'] as const,
+  personalTasks: (params?: Record<string, unknown>) =>
+    ['personal', 'tasks', params ?? {}] as const,
+  personalTaskDetail: (id: string) => ['personal', 'tasks', 'detail', id] as const,
+  personalCategories: ['personal', 'categories'] as const,
+  personalOccurrences: (params?: Record<string, unknown>) =>
+    ['personal', 'occurrences', params ?? {}] as const,
+  personalOccurrenceDetail: (id: string) =>
+    ['personal', 'occurrences', 'detail', id] as const,
+  personalUpcomingReminders: ['personal', 'reminders', 'upcoming'] as const,
+
+  // Phase 3 Analytics
+  personalAnalyticsSummary: (params?: Record<string, unknown>) =>
+    ['personal', 'analytics', 'summary', params ?? {}] as const,
+  personalTrends: (params?: Record<string, unknown>) =>
+    ['personal', 'analytics', 'trends', params ?? {}] as const,
+  personalStatusDist: (params?: Record<string, unknown>) =>
+    ['personal', 'analytics', 'status', params ?? {}] as const,
+  personalCategoryBreakdown: (params?: Record<string, unknown>) =>
+    ['personal', 'analytics', 'categories', params ?? {}] as const,
+  personalPriorityBreakdown: (params?: Record<string, unknown>) =>
+    ['personal', 'analytics', 'priorities', params ?? {}] as const,
+  personalRecurrenceConsistency: (params?: Record<string, unknown>) =>
+    ['personal', 'analytics', 'recurrence', params ?? {}] as const,
+  personalHeatmap: (year?: number, month?: number) =>
+    ['personal', 'analytics', 'heatmap', year ?? 0, month ?? 0] as const,
+  personalMonthlyReport: (year?: number, month?: number) =>
+    ['personal', 'analytics', 'monthly', year ?? 0, month ?? 0] as const,
+
+  employeeOrgAnalytics: (params?: Record<string, unknown>) =>
+    ['employee', 'org-analytics', params ?? {}] as const,
+
+  adminOrgSummary: (params?: Record<string, unknown>) =>
+    ['admin', 'analytics', 'summary', params ?? {}] as const,
+  adminOrgTrends: (params?: Record<string, unknown>) =>
+    ['admin', 'analytics', 'trends', params ?? {}] as const,
+  adminOrgStatusDist: (params?: Record<string, unknown>) =>
+    ['admin', 'analytics', 'status', params ?? {}] as const,
+  adminOrgEmpPerf: (params?: Record<string, unknown>) =>
+    ['admin', 'analytics', 'emp-perf', params ?? {}] as const,
+  adminOrgWorkload: (params?: Record<string, unknown>) =>
+    ['admin', 'analytics', 'workload', params ?? {}] as const,
+  adminOrgMonthlyReport: (year?: number, month?: number) =>
+    ['admin', 'analytics', 'monthly', year ?? 0, month ?? 0] as const,
+
+  // Employee Availability & Break Management
+  myAvailability: ['availability', 'me'] as const,
+  myBreakHistory: (params?: Record<string, unknown>) =>
+    ['availability', 'me', 'history', params ?? {}] as const,
+  adminAvailability: (params?: Record<string, unknown>) =>
+    ['admin', 'availability', params ?? {}] as const,
+  adminEmployeeAvailability: (
+    employeeId: string,
+    params?: Record<string, unknown>,
+  ) => ['admin', 'availability', 'detail', employeeId, params ?? {}] as const,
+};

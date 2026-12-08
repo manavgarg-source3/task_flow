@@ -1,0 +1,161 @@
+import React from 'react';
+import {
+  BottomTabBarProps,
+  createBottomTabNavigator,
+} from '@react-navigation/bottom-tabs';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { CheckSquare, Clock, LayoutGrid, User, Users } from 'lucide-react-native';
+import { BottomTabBar } from '../../components';
+import { ChangePasswordScreen } from '../../features/auth/screens/ChangePasswordScreen';
+import { ActivityHistoryScreen } from '../../features/dashboard/screens/ActivityHistoryScreen';
+import { AdminDashboardScreen } from '../../features/dashboard/screens/AdminDashboardScreen';
+import { CallEmployeeScreen } from '../../features/buzzer/screens/CallEmployeeScreen';
+import { AddEmployeeScreen } from '../../features/employees/screens/AddEmployeeScreen';
+import { AdminOrgAnalyticsScreen } from '../../features/analytics/screens/AdminOrgAnalyticsScreen';
+import { AdminOrgMonthlyReportScreen } from '../../features/analytics/screens/AdminOrgMonthlyReportScreen';
+import { AdminAvailabilityScreen } from '../../features/availability/screens/AdminAvailabilityScreen';
+import { AdminEmployeeAvailabilityScreen } from '../../features/availability/screens/AdminEmployeeAvailabilityScreen';
+import { PersonalAnalyticsScreen } from '../../features/analytics/screens/PersonalAnalyticsScreen';
+import { PersonalMonthlyReportScreen } from '../../features/analytics/screens/PersonalMonthlyReportScreen';
+import { EmployeeDetailsScreen } from '../../features/employees/screens/EmployeeDetailsScreen';
+import { EmployeeListScreen } from '../../features/employees/screens/EmployeeListScreen';
+import { EmployeePerformanceScreen } from '../../features/employees/screens/EmployeePerformanceScreen';
+import { NotificationCenterScreen } from '../../features/notifications/screens/NotificationCenterScreen';
+import { PersonalCategoriesScreen } from '../../features/personal/screens/PersonalCategoriesScreen';
+import { PersonalOccurrenceDetailsScreen } from '../../features/personal/screens/PersonalOccurrenceDetailsScreen';
+import { PersonalProductivityScreen } from '../../features/personal/screens/PersonalProductivityScreen';
+import { PersonalTaskDetailsScreen } from '../../features/personal/screens/PersonalTaskDetailsScreen';
+import { PersonalTaskFormScreen } from '../../features/personal/screens/PersonalTaskFormScreen';
+import { PersonalTaskListScreen } from '../../features/personal/screens/PersonalTaskListScreen';
+import { ProfileScreen } from '../../features/profile/screens/ProfileScreen';
+import { SettingsScreen } from '../../features/profile/screens/SettingsScreen';
+import { AdminTaskDetailsScreen } from '../../features/tasks/screens/AdminTaskDetailsScreen';
+import { AdminTaskFormScreen } from '../../features/tasks/screens/AdminTaskFormScreen';
+import { AdminTaskListScreen } from '../../features/tasks/screens/AdminTaskListScreen';
+import { SubmissionReviewScreen } from '../../features/tasks/screens/SubmissionReviewScreen';
+import { AdminStackParamList, AdminTabParamList } from './types';
+
+const Tab = createBottomTabNavigator<AdminTabParamList>();
+const Stack = createNativeStackNavigator<AdminStackParamList>();
+
+const renderTabBar = (props: BottomTabBarProps) => <BottomTabBar {...props} />;
+const OverviewIcon = ({ color, size }: { color: string; size: number }) => (
+  <LayoutGrid color={color} size={size} strokeWidth={1.75} />
+);
+const TasksIcon = ({ color, size }: { color: string; size: number }) => (
+  <CheckSquare color={color} size={size} strokeWidth={1.75} />
+);
+const EmployeesIcon = ({ color, size }: { color: string; size: number }) => (
+  <Users color={color} size={size} strokeWidth={1.75} />
+);
+const ActivityIcon = ({ color, size }: { color: string; size: number }) => (
+  <Clock color={color} size={size} strokeWidth={1.75} />
+);
+const ProfileIcon = ({ color, size }: { color: string; size: number }) => (
+  <User color={color} size={size} strokeWidth={1.75} />
+);
+
+const AdminNotificationCenter = () => <NotificationCenterScreen showBack />;
+
+const AdminTabs: React.FC = () => (
+  <Tab.Navigator tabBar={renderTabBar} screenOptions={{ headerShown: false }}>
+    <Tab.Screen
+      name="Overview"
+      component={AdminDashboardScreen}
+      options={{ tabBarIcon: OverviewIcon }}
+    />
+    <Tab.Screen
+      name="Tasks"
+      component={AdminTaskListScreen}
+      options={{ tabBarIcon: TasksIcon }}
+    />
+    <Tab.Screen
+      name="Employees"
+      component={EmployeeListScreen}
+      options={{ tabBarIcon: EmployeesIcon }}
+    />
+    <Tab.Screen
+      name="Activity"
+      component={ActivityHistoryScreen}
+      options={{ tabBarIcon: ActivityIcon }}
+    />
+    <Tab.Screen
+      name="Profile"
+      component={ProfileScreen}
+      options={{ tabBarIcon: ProfileIcon }}
+    />
+  </Tab.Navigator>
+);
+
+export const AdminNavigator: React.FC = () => {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="AdminTabs" component={AdminTabs} />
+      <Stack.Screen name="CreateTask" component={AdminTaskFormScreen} />
+      <Stack.Screen name="EditTask" component={AdminTaskFormScreen} />
+      <Stack.Screen name="AdminTaskDetails" component={AdminTaskDetailsScreen} />
+      <Stack.Screen name="SubmissionReview" component={SubmissionReviewScreen} />
+      <Stack.Screen name="AddEmployee" component={AddEmployeeScreen} />
+      <Stack.Screen name="EmployeeDetails" component={EmployeeDetailsScreen} />
+      <Stack.Screen
+        name="EmployeePerformance"
+        component={EmployeePerformanceScreen}
+      />
+      <Stack.Screen name="CallEmployee" component={CallEmployeeScreen} />
+      <Stack.Screen
+        name="NotificationCenter"
+        component={AdminNotificationCenter}
+      />
+      <Stack.Screen
+        name="PersonalProductivity"
+        component={PersonalProductivityScreen}
+      />
+      <Stack.Screen
+        name="PersonalTaskList"
+        component={PersonalTaskListScreen}
+      />
+      <Stack.Screen
+        name="PersonalTaskForm"
+        component={PersonalTaskFormScreen}
+      />
+      <Stack.Screen
+        name="PersonalTaskDetails"
+        component={PersonalTaskDetailsScreen}
+      />
+      <Stack.Screen
+        name="PersonalOccurrenceDetails"
+        component={PersonalOccurrenceDetailsScreen}
+      />
+      <Stack.Screen
+        name="PersonalCategories"
+        component={PersonalCategoriesScreen}
+      />
+      <Stack.Screen
+        name="PersonalAnalytics"
+        component={PersonalAnalyticsScreen}
+      />
+      <Stack.Screen
+        name="PersonalMonthlyReport"
+        component={PersonalMonthlyReportScreen}
+      />
+      <Stack.Screen
+        name="AdminOrgAnalytics"
+        component={AdminOrgAnalyticsScreen}
+      />
+      <Stack.Screen
+        name="AdminOrgMonthlyReport"
+        component={AdminOrgMonthlyReportScreen}
+      />
+      <Stack.Screen
+        name="AdminAvailability"
+        component={AdminAvailabilityScreen}
+      />
+      <Stack.Screen
+        name="AdminEmployeeAvailability"
+        component={AdminEmployeeAvailabilityScreen}
+      />
+      <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
+    </Stack.Navigator>
+  );
+};
