@@ -10,6 +10,7 @@ import {
   AvailabilityRealtimeEventPayload,
   MyAvailabilityResponse,
 } from '../types/domain';
+import { registerTokenRefreshedHandler } from './apiClient';
 import { queryKeys } from './queryKeys';
 import { getAccessToken } from './tokenStorage';
 
@@ -29,6 +30,43 @@ let currentConnectionState: SocketConnectionState = 'disconnected';
 const connectionListeners = new Set<(state: SocketConnectionState) => void>();
 const seenEventIds: string[] = [];
 const seenEventSet = new Set<string>();
+
+export interface SocketExtensionHooks {
+  onAttachListeners?: (socket: Socket, client: QueryClient) => void;
+  onConnectOrReconnect?: (socket: Socket, client: QueryClient) => void;
+  onCleanup?: () => void;
+}
+
+const extensionHooks = new Set<SocketExtensionHooks>();
+
+export function registerSocketExtensionHooks(
+  hooks: SocketExtensionHooks,
+): () => void {
+  extensionHooks.add(hooks);
+  if (socketInstance) {
+    hooks.onAttachListeners?.(socketInstance, queryClient);
+  }
+  return () => {
+    extensionHooks.delete(hooks);
+  };
+}
+
+export function getSocketInstance(): Socket | null {
+  return socketInstance;
+}
+
+export function refreshSocketAuthToken(newToken?: string): void {
+  const token = newToken ?? getAccessToken();
+  if (!socketInstance || !token) return;
+  socketInstance.auth = { token };
+  if (!socketInstance.connected) {
+    socketInstance.connect();
+  }
+}
+
+registerTokenRefreshedHandler(newToken => {
+  refreshSocketAuthToken(newToken);
+});
 
 function updateConnectionState(nextState: SocketConnectionState): void {
   if (currentConnectionState === nextState) return;
@@ -339,6 +377,9 @@ export function connectAvailabilitySocket(client: QueryClient = queryClient): So
     updateConnectionState('connected');
     sendPresenceHeartbeat();
     reconcileAvailabilityAfterReconnect(client);
+    for (const hook of extensionHooks) {
+      hook.onConnectOrReconnect?.(socket, client);
+    }
   });
 
   socket.on('disconnect', reason => {
@@ -361,6 +402,9 @@ export function connectAvailabilitySocket(client: QueryClient = queryClient): So
     updateConnectionState('connected');
     sendPresenceHeartbeat();
     reconcileAvailabilityAfterReconnect(client);
+    for (const hook of extensionHooks) {
+      hook.onConnectOrReconnect?.(socket, client);
+    }
   });
 
   socket.io.on('reconnect_failed', () => {
@@ -390,6 +434,10 @@ export function connectAvailabilitySocket(client: QueryClient = queryClient): So
     sendPresenceHeartbeat();
   }, HEARTBEAT_INTERVAL_MS);
 
+  for (const hook of extensionHooks) {
+    hook.onAttachListeners?.(socket, client);
+  }
+
   socketInstance = socket;
   return socket;
 }
@@ -404,4 +452,7 @@ export function disconnectAvailabilitySocket(): void {
   }
   updateConnectionState('disconnected');
   resetAvailabilityEventDedupe();
+  for (const hook of extensionHooks) {
+    hook.onCleanup?.();
+  }
 }

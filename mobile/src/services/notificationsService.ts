@@ -6,6 +6,9 @@ export interface NotificationPreferences {
   pushEnabled: boolean;
   deadlineReminders: boolean;
   buzzerEnabled: boolean;
+  chatDirectPushEnabled: boolean;
+  chatTaskPushEnabled: boolean;
+  chatMuteActiveConversation: boolean;
 }
 
 export async function listNotifications(page: number = 1, limit: number = 20) {

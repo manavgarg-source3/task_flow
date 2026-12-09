@@ -13,10 +13,15 @@ export const NOTIFICATION_CHANNELS = {
   GENERAL_UPDATES: 'general_updates',
   OFFICE_BUZZER: 'office_buzzer_v2',
   PERSONAL_REMINDERS: 'personal_task_reminders',
+  CHAT_MESSAGES: 'chat_messages',
 } as const;
 
 export function resolveChannelId(eventType?: string): string {
   switch (eventType) {
+    case 'CHAT_DIRECT_MESSAGE':
+    case 'CHAT_TASK_MESSAGE':
+    case 'CHAT_MESSAGE_REPLY':
+      return NOTIFICATION_CHANNELS.CHAT_MESSAGES;
     case 'PERSONAL_TASK_REMINDER':
       return NOTIFICATION_CHANNELS.PERSONAL_REMINDERS;
     case 'BUZZER_CALL':
@@ -100,6 +105,16 @@ export async function ensureAndroidNotificationChannels(): Promise<void> {
       vibration: true,
       bypassDnd: false,
     }),
+    notifee.createChannel({
+      id: NOTIFICATION_CHANNELS.CHAT_MESSAGES,
+      name: 'Chat Messages',
+      description: 'Direct conversations, replies, and task discussions',
+      importance: AndroidImportance.HIGH,
+      visibility: AndroidVisibility.PRIVATE,
+      sound: 'default',
+      vibration: true,
+      bypassDnd: false,
+    }),
   ]);
 }
 
@@ -107,6 +122,10 @@ export interface PushPayloadData {
   notificationId?: string;
   type?: string;
   eventType?: string;
+  conversationId?: string;
+  messageId?: string;
+  replyToMessageId?: string;
+  conversationType?: string;
   taskId?: string;
   occurrenceId?: string;
   reminderId?: string;

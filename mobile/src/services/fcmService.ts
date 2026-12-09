@@ -87,6 +87,10 @@ export function subscribeToFcmTokenRefresh(): () => void {
 }
 
 export interface NotificationTapPayload {
+  conversationId?: string;
+  messageId?: string;
+  replyToMessageId?: string;
+  conversationType?: string;
   taskId?: string;
   occurrenceId?: string;
   reminderId?: string;
@@ -106,6 +110,20 @@ export function extractTapPayload(
   if (!rawData) {
     return null;
   }
+  const conversationId =
+    typeof rawData.conversationId === 'string'
+      ? rawData.conversationId
+      : undefined;
+  const messageId =
+    typeof rawData.messageId === 'string' ? rawData.messageId : undefined;
+  const replyToMessageId =
+    typeof rawData.replyToMessageId === 'string'
+      ? rawData.replyToMessageId
+      : undefined;
+  const conversationType =
+    typeof rawData.conversationType === 'string'
+      ? rawData.conversationType
+      : undefined;
   const taskId = typeof rawData.taskId === 'string' ? rawData.taskId : undefined;
   const occurrenceId =
     typeof rawData.occurrenceId === 'string' ? rawData.occurrenceId : undefined;
@@ -120,11 +138,21 @@ export function extractTapPayload(
       ? String(rawData.eventType ?? rawData.type)
       : undefined;
 
-  if (!taskId && !occurrenceId && !buzzerId && !targetScreen) {
+  if (
+    !conversationId &&
+    !taskId &&
+    !occurrenceId &&
+    !buzzerId &&
+    !targetScreen
+  ) {
     return null;
   }
 
   return {
+    conversationId,
+    messageId,
+    replyToMessageId,
+    conversationType,
     taskId,
     occurrenceId,
     reminderId,

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { AlertCircle, BarChart3, BellOff, BellRing, ChevronRight } from 'lucide-react-native';
+import { AlertCircle, BarChart3, BellOff, BellRing, ChevronRight, MessageSquare } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '../../../app/store';
 import {
@@ -14,6 +14,8 @@ import {
 } from '../../../components';
 import { useEmployeeTasks, useReceivedBuzzerCalls } from '../../../services/hooks';
 import { EmployeeAvailabilityCard } from '../../availability/components/EmployeeAvailabilityCard';
+import { useChatUnreadSummary } from '../../chat/hooks/useChatQueries';
+import { formatUnreadBadge } from '../../chat/utils/chatHelpers';
 import { PersonalProductivityCard } from '../../personal/components/PersonalProductivityCard';
 import { useNotificationPermissionStatus } from '../../../services/useNotificationPermission';
 import { colors, radius, spacing, touchTarget } from '../../../theme';
@@ -33,6 +35,8 @@ export const EmployeeDashboardScreen: React.FC = () => {
     limit: 5,
     status: 'PENDING',
   });
+  const { data: chatUnreadData } = useChatUnreadSummary();
+  const chatUnreadBadge = formatUnreadBadge(chatUnreadData?.totalUnreadCount ?? 0);
   const { permissionDenied, requestOrOpenSettings } = useNotificationPermissionStatus();
 
   const activePendingBuzzer = useMemo(
@@ -102,6 +106,24 @@ export const EmployeeDashboardScreen: React.FC = () => {
             Hello, {employeeName.split(' ')[0]}
           </AppText>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            chatUnreadBadge
+              ? `Messages, ${chatUnreadBadge} unread`
+              : 'Messages'
+          }
+          onPress={() => navigation.navigate('ChatInbox')}
+          style={styles.iconButton}>
+          <MessageSquare size={19} color={colors.textPrimary} strokeWidth={1.75} />
+          {chatUnreadBadge ? (
+            <View style={styles.chatUnreadPill}>
+              <AppText variant="micro" style={styles.chatUnreadText}>
+                {chatUnreadBadge}
+              </AppText>
+            </View>
+          ) : null}
+        </Pressable>
       </View>
 
       {/* Active Office Buzzer Shortcut */}
@@ -361,6 +383,23 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  chatUnreadPill: {
+    position: 'absolute',
+    top: -3,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentPrimary,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatUnreadText: {
+    color: colors.surface,
+    fontSize: 10,
+    fontWeight: '700',
   },
   attentionBanner: {
     borderColor: colors.statusRejectedBorder,

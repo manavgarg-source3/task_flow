@@ -27,6 +27,11 @@ import { PersonalProductivityScreen } from '../../features/personal/screens/Pers
 import { PersonalTaskDetailsScreen } from '../../features/personal/screens/PersonalTaskDetailsScreen';
 import { PersonalTaskFormScreen } from '../../features/personal/screens/PersonalTaskFormScreen';
 import { PersonalTaskListScreen } from '../../features/personal/screens/PersonalTaskListScreen';
+import { ChatInboxScreen } from '../../features/chat/screens/ChatInboxScreen';
+import { ChatPlaceholderScreen } from '../../features/chat/screens/ChatPlaceholderScreen';
+import { ChatSearchScreen } from '../../features/chat/screens/ChatSearchScreen';
+import { DirectChatScreen } from '../../features/chat/screens/DirectChatScreen';
+import { TaskDiscussionScreen } from '../../features/chat/screens/TaskDiscussionScreen';
 import { ProfileScreen } from '../../features/profile/screens/ProfileScreen';
 import { SettingsScreen } from '../../features/profile/screens/SettingsScreen';
 import { AdminTaskDetailsScreen } from '../../features/tasks/screens/AdminTaskDetailsScreen';
@@ -156,6 +161,11 @@ export const AdminNavigator: React.FC = () => {
       />
       <Stack.Screen name="Settings" component={SettingsScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
+      <Stack.Screen name="ChatInbox" component={ChatInboxScreen} />
+      <Stack.Screen name="DirectChat" component={DirectChatScreen} />
+      <Stack.Screen name="TaskDiscussion" component={TaskDiscussionScreen} />
+      <Stack.Screen name="ChatSearch" component={ChatSearchScreen} />
+      <Stack.Screen name="ChatPlaceholder" component={ChatPlaceholderScreen} />
     </Stack.Navigator>
   );
 };

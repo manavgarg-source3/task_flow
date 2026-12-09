@@ -37,6 +37,24 @@ export type AdminStackParamList = {
   PersonalMonthlyReport: undefined;
   AdminOrgAnalytics: undefined;
   AdminOrgMonthlyReport: undefined;
+  ChatInbox: { initialFilter?: 'ALL' | 'UNREAD' | 'DIRECT' | 'TASK' } | undefined;
+  DirectChat: {
+    conversationId?: string;
+    recipientId?: string;
+    recipientName?: string;
+    highlightMessageId?: string;
+  };
+  TaskDiscussion: {
+    taskId?: string;
+    conversationId?: string;
+    title?: string;
+    highlightMessageId?: string;
+  };
+  ChatSearch: {
+    conversationId?: string;
+    conversationTitle?: string;
+  } | undefined;
+  ChatPlaceholder: import('../../features/chat/screens/ChatPlaceholderScreen').ChatPlaceholderRouteParams;
   Settings: undefined;
   ChangePassword: undefined;
 };
@@ -66,6 +84,24 @@ export type EmployeeStackParamList = {
   PersonalMonthlyReport: undefined;
   EmployeeOrgAnalytics: undefined;
   EmployeeBreakHistory: undefined;
+  ChatInbox: { initialFilter?: 'ALL' | 'UNREAD' | 'DIRECT' | 'TASK' } | undefined;
+  DirectChat: {
+    conversationId?: string;
+    recipientId?: string;
+    recipientName?: string;
+    highlightMessageId?: string;
+  };
+  TaskDiscussion: {
+    taskId?: string;
+    conversationId?: string;
+    title?: string;
+    highlightMessageId?: string;
+  };
+  ChatSearch: {
+    conversationId?: string;
+    conversationTitle?: string;
+  } | undefined;
+  ChatPlaceholder: import('../../features/chat/screens/ChatPlaceholderScreen').ChatPlaceholderRouteParams;
   Settings: undefined;
   ChangePassword: undefined;
 };

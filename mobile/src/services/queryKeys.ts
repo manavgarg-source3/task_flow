@@ -81,4 +81,24 @@ export const queryKeys = {
     employeeId: string,
     params?: Record<string, unknown>,
   ) => ['admin', 'availability', 'detail', employeeId, params ?? {}] as const,
+
+  // Phase 1, 2 & 3 Chat Foundation
+  chatRoot: ['chat'] as const,
+  chatUnreadSummary: ['chat', 'unread-summary'] as const,
+  chatContacts: ['chat', 'contacts'] as const,
+  chatConversationsRoot: ['chat', 'conversations'] as const,
+  chatSearch: (params?: Record<string, unknown>) =>
+    ['chat', 'search', params ?? {}] as const,
+  chatConversations: (params?: Record<string, unknown>) =>
+    ['chat', 'conversations', params ?? {}] as const,
+  chatConversationDetail: (conversationId: string) =>
+    ['chat', 'conversation', conversationId] as const,
+  chatConversationMessagesRoot: (conversationId: string) =>
+    ['chat', 'messages', conversationId] as const,
+  chatConversationMessages: (
+    conversationId: string,
+    params?: Record<string, unknown>,
+  ) => ['chat', 'messages', conversationId, params ?? {}] as const,
+  taskConversation: (taskId: string) =>
+    ['chat', 'task-conversation', taskId] as const,
 };

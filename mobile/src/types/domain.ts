@@ -211,6 +211,9 @@ export interface NotificationPreferences {
   emailEnabled: boolean;
   deadlineReminders: boolean;
   buzzerEnabled: boolean;
+  chatDirectPushEnabled?: boolean;
+  chatTaskPushEnabled?: boolean;
+  chatMuteActiveConversation?: boolean;
 }
 
 export interface ActivityItem {
@@ -813,3 +816,5 @@ export interface AvailabilityRealtimeEventPayload {
   activeBreak: ActiveBreakRecord | null;
   completedBreak?: CompletedBreakRecord | null;
 }
+
+export * from '../features/chat/types/chatTypes';

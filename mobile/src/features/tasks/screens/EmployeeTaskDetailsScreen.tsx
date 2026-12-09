@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, Pressable, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { AlertCircle, CheckCircle2, Clock } from 'lucide-react-native';
+import { AlertCircle, CheckCircle2, Clock, MessageSquare } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '../../../app/store';
 import {
@@ -15,7 +15,7 @@ import {
   StatusPill,
   SubmissionVersionCard,
 } from '../../../components';
-import { colors, spacing } from '../../../theme';
+import { colors, radius, spacing } from '../../../theme';
 import {
   canEmployeeStart,
   canEmployeeSubmit,
@@ -81,6 +81,20 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
         title="Task Details"
         subtitle={`Assigned ${task.assignedAtLabel}`}
         onBack={() => navigation.goBack()}
+        rightAction={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open task discussion"
+            onPress={() =>
+              navigation.navigate('TaskDiscussion', {
+                taskId: task.id,
+                title: task.title,
+              })
+            }
+            style={styles.headerDiscussionBtn}>
+            <MessageSquare size={18} color={colors.accentPrimary} strokeWidth={1.75} />
+          </Pressable>
+        }
       />
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -158,6 +172,24 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
         </View>
 
         <View style={styles.section}>
+          <AppButton
+            label="Open Task Discussion"
+            variant="secondary"
+            leftIcon={
+              <MessageSquare
+                size={16}
+                color={colors.accentPrimary}
+                strokeWidth={1.75}
+              />
+            }
+            onPress={() =>
+              navigation.navigate('TaskDiscussion', {
+                taskId: task.id,
+                title: task.title,
+              })
+            }
+            style={styles.discussionBtn}
+          />
           <AppText variant="h2" style={styles.sectionTitle}>
             Description
           </AppText>
@@ -347,6 +379,17 @@ const styles = StyleSheet.create({
   },
   metaCell: { flex: 1 },
   metaCellWide: { flex: 1.5 },
+  headerDiscussionBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discussionBtn: { marginBottom: spacing.lg },
   section: { marginBottom: spacing.xl },
   sectionTitle: { marginBottom: spacing.sm },
   stack: { gap: spacing.sm },

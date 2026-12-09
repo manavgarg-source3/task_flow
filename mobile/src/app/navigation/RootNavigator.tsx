@@ -19,16 +19,25 @@ import {
   NotificationTapPayload,
   registerDeviceForPush,
   subscribeToFcmTokenRefresh,
+  subscribeToForegroundMessages,
   subscribeToNotificationTaps,
 } from '../../services/fcmService';
 import {
+  displayForegroundNotification,
   ensureAndroidNotificationChannels,
   subscribeToNotifeeForegroundEvents,
 } from '../../services/nativeNotifications';
+import { NotificationPreferences } from '../../services/notificationsService';
+import { queryKeys } from '../../services/queryKeys';
 import {
   handlePersonalReminderActionEvent,
   reconcilePersonalReminderTriggers,
 } from '../../services/personalReminderScheduler';
+import {
+  ensureChatSocketHooksRegistered,
+  isViewingChatConversation,
+  setActiveChatUserId,
+} from '../../features/chat/realtime/chatRealtimeClient';
 import {
   connectAvailabilitySocket,
   disconnectAvailabilitySocket,
@@ -37,7 +46,7 @@ import {
   sendPresenceHeartbeat,
 } from '../../services/socketClient';
 import { colors } from '../../theme';
-import { clearSensitiveQueryCache } from '../providers/AppProviders';
+import { clearSensitiveQueryCache, queryClient } from '../providers/AppProviders';
 import { useAppDispatch, useAppSelector } from '../store';
 import { AdminNavigator } from './AdminNavigator';
 import { EmployeeNavigator } from './EmployeeNavigator';
@@ -154,6 +163,10 @@ export const RootNavigator: React.FC = () => {
     const unsubscribeNotifeeTaps = subscribeToNotifeeForegroundEvents(
       data => {
         pendingTapRef.current = {
+          conversationId: data.conversationId,
+          messageId: data.messageId,
+          replyToMessageId: data.replyToMessageId,
+          conversationType: data.conversationType,
           taskId: data.taskId,
           occurrenceId: data.occurrenceId,
           reminderId: data.reminderId,
@@ -171,11 +184,47 @@ export const RootNavigator: React.FC = () => {
       },
     );
 
+    const unsubscribeForeground = subscribeToForegroundMessages(msg => {
+      const data = msg.data;
+      const convId =
+        typeof data?.conversationId === 'string' ? data.conversationId : undefined;
+      const evtType =
+        typeof (data?.eventType ?? data?.type) === 'string'
+          ? String(data?.eventType ?? data?.type)
+          : undefined;
+      const isChat =
+        Boolean(convId) ||
+        evtType === 'CHAT_DIRECT_MESSAGE' ||
+        evtType === 'CHAT_TASK_MESSAGE' ||
+        evtType === 'CHAT_MESSAGE_REPLY';
+
+      if (isChat && convId && isViewingChatConversation(convId)) {
+        return;
+      }
+
+      const prefs = queryClient.getQueryData<NotificationPreferences>(
+        queryKeys.notificationPreferences,
+      );
+      if (isChat && prefs) {
+        if (!prefs.pushEnabled) return;
+        const convType = data?.conversationType;
+        if (convType === 'DIRECT' && !prefs.chatDirectPushEnabled) return;
+        if (convType === 'TASK' && !prefs.chatTaskPushEnabled) return;
+      }
+
+      displayForegroundNotification({
+        title: msg.title ?? 'TaskFlow',
+        body: msg.body ?? '',
+        data,
+      }).catch(() => {});
+    });
+
     return () => {
       mounted = false;
       unsubscribeRefresh();
       unsubscribeTaps();
       unsubscribeNotifeeTaps();
+      unsubscribeForeground();
     };
   }, [dispatch]);
 
@@ -188,12 +237,15 @@ export const RootNavigator: React.FC = () => {
 
   useEffect(() => {
     if (isHydrated && isAuthenticated && userId && !mustChangePassword) {
+      ensureChatSocketHooksRegistered();
+      setActiveChatUserId(userId);
       registerDeviceForPush();
       reconcilePersonalReminderTriggers().catch(() => {});
       connectAvailabilitySocket();
       reconcileAvailabilityAfterReconnect();
       return;
     }
+    setActiveChatUserId(null);
     disconnectAvailabilitySocket();
   }, [isHydrated, isAuthenticated, userId, mustChangePassword]);
 

@@ -1,11 +1,13 @@
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { BarChart3, Bell, BellRing, Plus } from 'lucide-react-native';
+import { BarChart3, Bell, BellRing, MessageSquare, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '../../../app/store';
 import { AppCard, AppText, StatusPill } from '../../../components';
 import { AdminAvailabilitySummaryCard } from '../../availability/components/AdminAvailabilitySummaryCard';
+import { useChatUnreadSummary } from '../../chat/hooks/useChatQueries';
+import { formatUnreadBadge } from '../../chat/utils/chatHelpers';
 import { PersonalProductivityCard } from '../../personal/components/PersonalProductivityCard';
 import {
   useAdminActivity,
@@ -26,6 +28,8 @@ export const AdminDashboardScreen: React.FC = () => {
   const { data: taskData } = useAdminTasks({ limit: 100 });
   const { data: activityData } = useAdminActivity(1);
   const { data: notifData } = useNotifications(1);
+  const { data: chatUnreadData } = useChatUnreadSummary();
+  const chatUnreadBadge = formatUnreadBadge(chatUnreadData?.totalUnreadCount ?? 0);
 
   const metrics = useMemo(() => {
     const tasks = taskData?.tasks ?? [];
@@ -62,7 +66,11 @@ export const AdminDashboardScreen: React.FC = () => {
           <AppText variant="caption" color="textSecondary">
             Operations Overview
           </AppText>
-          <AppText variant="display" numberOfLines={1}>
+          <AppText
+            variant="display"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}>
             {user?.fullName ?? 'Admin'}
           </AppText>
         </View>
@@ -70,10 +78,21 @@ export const AdminDashboardScreen: React.FC = () => {
         <View style={styles.headerActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Call an Employee"
-            onPress={() => navigation.navigate('CallEmployee')}
+            accessibilityLabel={
+              chatUnreadBadge
+                ? `Messages, ${chatUnreadBadge} unread`
+                : 'Messages'
+            }
+            onPress={() => navigation.navigate('ChatInbox')}
             style={styles.iconButton}>
-            <BellRing size={19} color={colors.accentPrimary} strokeWidth={1.75} />
+            <MessageSquare size={19} color={colors.textPrimary} strokeWidth={1.75} />
+            {chatUnreadBadge ? (
+              <View style={styles.chatUnreadPill}>
+                <AppText variant="micro" style={styles.chatUnreadText}>
+                  {chatUnreadBadge}
+                </AppText>
+              </View>
+            ) : null}
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -333,6 +352,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: spacing.xs,
   },
   iconButton: {
@@ -353,6 +373,23 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: radius.full,
     backgroundColor: colors.accentPrimary,
+  },
+  chatUnreadPill: {
+    position: 'absolute',
+    top: -3,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentPrimary,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatUnreadText: {
+    color: colors.surface,
+    fontSize: 10,
+    fontWeight: '700',
   },
   primaryIconButton: {
     width: touchTarget.minHeight,

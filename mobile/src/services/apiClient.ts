@@ -98,9 +98,15 @@ export function normalizeApiError(error: unknown): ApiClientError {
 
 type SessionExpiredHandler = (reason?: string) => void;
 let onSessionExpired: SessionExpiredHandler | null = null;
+type TokenRefreshedHandler = (newAccessToken: string) => void;
+let onTokenRefreshed: TokenRefreshedHandler | null = null;
 
 export function registerSessionExpiredHandler(handler: SessionExpiredHandler): void {
   onSessionExpired = handler;
+}
+
+export function registerTokenRefreshedHandler(handler: TokenRefreshedHandler): void {
+  onTokenRefreshed = handler;
 }
 
 let activeRefreshPromise: Promise<string> | null = null;
@@ -149,6 +155,7 @@ export async function refreshAccessTokenShared(): Promise<string> {
     await setRefreshToken(refreshToken, {
       persist: isRefreshTokenPersistent(),
     });
+    onTokenRefreshed?.(accessToken);
     return accessToken;
   });
 }

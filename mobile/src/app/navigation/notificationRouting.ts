@@ -9,6 +9,10 @@ export interface NotificationAuthSnapshot {
 
 export interface ResolvedNavigationTarget {
   screen:
+    | 'ChatInbox'
+    | 'DirectChat'
+    | 'TaskDiscussion'
+    | 'ChatPlaceholder'
     | 'BuzzerCall'
     | 'CallEmployee'
     | 'SubmissionReview'
@@ -35,6 +39,39 @@ export function resolveNotificationNavigation(
     auth.user.mustChangePassword
   ) {
     return null;
+  }
+
+  const isChatMessage =
+    payload.eventType === 'CHAT_DIRECT_MESSAGE' ||
+    payload.eventType === 'CHAT_TASK_MESSAGE' ||
+    payload.eventType === 'CHAT_MESSAGE_REPLY' ||
+    payload.targetScreen === 'ChatThread' ||
+    Boolean(payload.conversationId);
+
+  if (isChatMessage && payload.conversationId) {
+    if (
+      payload.conversationType === 'TASK' ||
+      payload.eventType === 'CHAT_TASK_MESSAGE' ||
+      Boolean(payload.taskId)
+    ) {
+      return {
+        screen: 'TaskDiscussion',
+        params: {
+          conversationId: payload.conversationId,
+          ...(payload.taskId ? { taskId: payload.taskId } : {}),
+          ...(payload.messageId ? { highlightMessageId: payload.messageId } : {}),
+        },
+      };
+    }
+
+    return {
+      screen: 'DirectChat',
+      params: {
+        conversationId: payload.conversationId,
+        ...(payload.senderName ? { recipientName: payload.senderName } : {}),
+        ...(payload.messageId ? { highlightMessageId: payload.messageId } : {}),
+      },
+    };
   }
 
   const isPersonalReminder =

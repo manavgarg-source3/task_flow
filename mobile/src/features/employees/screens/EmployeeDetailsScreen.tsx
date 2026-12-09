@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { BarChart2, BellRing, Clock, Plus } from 'lucide-react-native';
+import { BarChart2, BellRing, Clock, MessageSquare, Plus } from 'lucide-react-native';
 import {
   AppButton,
   AppHeader,
@@ -159,6 +159,21 @@ export const EmployeeDetailsScreen: React.FC = () => {
           onPress={() => setConfirmToggle(true)}
           style={styles.statusToggleBtn}
         />
+
+        {employee.isActive ? (
+          <AppButton
+            label="Message Employee"
+            variant="secondary"
+            leftIcon={<MessageSquare size={16} color={colors.accentPrimary} strokeWidth={1.75} />}
+            onPress={() =>
+              navigation.navigate('DirectChat', {
+                recipientId: employee.id,
+                recipientName: employee.fullName,
+              })
+            }
+            style={styles.statusToggleBtn}
+          />
+        ) : null}
 
         {employee.isActive ? (
           <AppButton

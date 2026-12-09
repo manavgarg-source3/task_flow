@@ -21,6 +21,9 @@ export const SettingsScreen: React.FC = () => {
     emailEnabled: true,
     deadlineReminders: true,
     buzzerEnabled: true,
+    chatDirectPushEnabled: true,
+    chatTaskPushEnabled: true,
+    chatMuteActiveConversation: true,
   };
 
   return (
@@ -116,6 +119,65 @@ export const SettingsScreen: React.FC = () => {
               value={effectivePrefs.buzzerEnabled}
               onValueChange={val => {
                 updatePrefs.mutate({ buzzerEnabled: val });
+              }}
+              trackColor={{ false: colors.bgSecondary, true: colors.accentPrimary }}
+              thumbColor={colors.surface}
+            />
+          </View>
+        </View>
+
+        <AppText variant="micro" color="textSecondary" style={styles.sectionLabel}>
+          Chat Notifications
+        </AppText>
+        <View style={styles.group}>
+          <View style={[styles.row, styles.rowBorder]}>
+            <View style={styles.toggleText}>
+              <AppText variant="bodyMedium">Direct Chat Push Alerts</AppText>
+              <AppText variant="caption" color="textSecondary">
+                Independent of task deadline and buzzer alerts
+              </AppText>
+            </View>
+            <Switch
+              accessibilityLabel="Direct chat push alerts"
+              value={effectivePrefs.chatDirectPushEnabled}
+              onValueChange={val => {
+                updatePrefs.mutate({ chatDirectPushEnabled: val });
+              }}
+              trackColor={{ false: colors.bgSecondary, true: colors.accentSage }}
+              thumbColor={colors.surface}
+            />
+          </View>
+
+          <View style={[styles.row, styles.rowBorder]}>
+            <View style={styles.toggleText}>
+              <AppText variant="bodyMedium">Task Discussion Push Alerts</AppText>
+              <AppText variant="caption" color="textSecondary">
+                New messages & replies in organization task chats
+              </AppText>
+            </View>
+            <Switch
+              accessibilityLabel="Task discussion push alerts"
+              value={effectivePrefs.chatTaskPushEnabled}
+              onValueChange={val => {
+                updatePrefs.mutate({ chatTaskPushEnabled: val });
+              }}
+              trackColor={{ false: colors.bgSecondary, true: colors.accentSage }}
+              thumbColor={colors.surface}
+            />
+          </View>
+
+          <View style={styles.row}>
+            <View style={styles.toggleText}>
+              <AppText variant="bodyMedium">Mute Active Conversation</AppText>
+              <AppText variant="caption" color="textSecondary">
+                Suppress chat push alerts while viewing that thread
+              </AppText>
+            </View>
+            <Switch
+              accessibilityLabel="Mute active conversation notifications"
+              value={effectivePrefs.chatMuteActiveConversation}
+              onValueChange={val => {
+                updatePrefs.mutate({ chatMuteActiveConversation: val });
               }}
               trackColor={{ false: colors.bgSecondary, true: colors.accentPrimary }}
               thumbColor={colors.surface}
