@@ -34,6 +34,9 @@ const updatePreferencesSchema = z.object({
   emailEnabled: z.boolean().optional(),
   deadlineReminders: z.boolean().optional(),
   buzzerEnabled: z.boolean().optional(),
+  chatDirectPushEnabled: z.boolean().optional(),
+  chatTaskPushEnabled: z.boolean().optional(),
+  chatMuteActiveConversation: z.boolean().optional(),
 });
 
 const registerDeviceSchema = z.object({

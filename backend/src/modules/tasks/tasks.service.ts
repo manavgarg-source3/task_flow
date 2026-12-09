@@ -9,6 +9,26 @@ import {
   enqueueNotification,
 } from '../notifications/outbox.service';
 import {
+  PersistedTaskSystemEvent,
+  createTaskSystemMessageInTx,
+  publishPersistedTaskSystemMessages,
+  syncTaskConversationParticipantsInTx,
+} from '../chat/chat.service';
+import { publishRevokeConversationParticipants } from '../../realtime/chatEvents';
+
+function formatSystemEventDate(date: Date): string {
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function formatPriorityLabel(priority: string): string {
+  return priority.charAt(0).toUpperCase() + priority.slice(1).toLowerCase();
+}
+import {
   AdminListTasksQuery,
   CreateTaskInput,
   EditTaskInput,
@@ -379,6 +399,12 @@ export async function createAdminTask(
   const primaryAssignee = assignees.find(a => a.id === primaryAssigneeId) ?? assignees[0];
 
   const created = await prisma.$transaction(async tx => {
+    const actor = await tx.user.findUnique({
+      where: { id: adminId },
+      select: { fullName: true },
+    });
+    const actorName = actor?.fullName ?? 'Admin';
+
     const task = await tx.task.create({
       data: {
         title: input.title,
@@ -453,13 +479,35 @@ export async function createAdminTask(
       });
     }
 
-    return tx.task.findUniqueOrThrow({
+    const sysEvent = await createTaskSystemMessageInTx(tx, {
+      taskId: task.id,
+      dedupKey: `sys:TASK_ASSIGNED:${task.id}`,
+      content:
+        assignees.length > 1
+          ? `${actorName} assigned this task to ${assignees.map(a => a.fullName).join(', ')}.`
+          : `${actorName} assigned this task to ${primaryAssignee.fullName}.`,
+      metadata: {
+        eventType: 'TASK_ASSIGNED',
+        taskId: task.id,
+        actorId: adminId,
+        actorName,
+        actorRole: 'ADMIN',
+        newValue: assignees.map(a => a.fullName).join(', '),
+        targetUserId: primaryAssignee.id,
+        targetUserName: primaryAssignee.fullName,
+      },
+    });
+
+    const taskDetail = await tx.task.findUniqueOrThrow({
       where: { id: task.id },
       include: TASK_DETAIL_INCLUDE,
     });
+    return { taskDetail, sysEvent };
   });
 
-  return formatTaskSummaryDto(created);
+  await publishPersistedTaskSystemMessages([created.sysEvent]);
+
+  return formatTaskSummaryDto(created.taskDetail);
 }
 
 export async function getAdminTaskDetails(taskId: string) {
@@ -488,6 +536,7 @@ export async function editAdminTask(
       where: { id: taskId },
       select: {
         id: true,
+        priority: true,
         status: true,
         startDate: true,
         submissionDeadline: true,
@@ -521,6 +570,8 @@ export async function editAdminTask(
 
     const deadlineChanged =
       nextDeadline.getTime() !== existing.submissionDeadline.getTime();
+    const priorityChanged =
+      input.priority !== undefined && input.priority !== existing.priority;
 
     await tx.task.update({
       where: { id: taskId },
@@ -561,7 +612,7 @@ export async function editAdminTask(
     }
 
     const changedFields = Object.keys(input);
-    await tx.taskActivity.create({
+    const activity = await tx.taskActivity.create({
       data: {
         taskId,
         actorId: adminId,
@@ -569,15 +620,66 @@ export async function editAdminTask(
         summary: 'updated task details',
         metadata: { changedFields },
       },
+      select: { id: true },
     });
 
-    return tx.task.findUniqueOrThrow({
+    const systemEvents: Array<PersistedTaskSystemEvent | null> = [];
+    if (deadlineChanged || priorityChanged) {
+      const actor = await tx.user.findUnique({
+        where: { id: adminId },
+        select: { fullName: true },
+      });
+      const actorName = actor?.fullName ?? 'Admin';
+
+      if (deadlineChanged) {
+        systemEvents.push(
+          await createTaskSystemMessageInTx(tx, {
+            taskId,
+            dedupKey: `sys:DEADLINE_CHANGED:${taskId}:${activity.id}`,
+            content: `Deadline updated from ${formatSystemEventDate(existing.submissionDeadline)} to ${formatSystemEventDate(nextDeadline)}.`,
+            metadata: {
+              eventType: 'DEADLINE_CHANGED',
+              taskId,
+              actorId: adminId,
+              actorName,
+              actorRole: 'ADMIN',
+              previousValue: existing.submissionDeadline.toISOString(),
+              newValue: nextDeadline.toISOString(),
+            },
+          }),
+        );
+      }
+
+      if (priorityChanged && input.priority) {
+        systemEvents.push(
+          await createTaskSystemMessageInTx(tx, {
+            taskId,
+            dedupKey: `sys:PRIORITY_CHANGED:${taskId}:${activity.id}`,
+            content: `Priority changed from ${formatPriorityLabel(existing.priority)} to ${formatPriorityLabel(input.priority)}.`,
+            metadata: {
+              eventType: 'PRIORITY_CHANGED',
+              taskId,
+              actorId: adminId,
+              actorName,
+              actorRole: 'ADMIN',
+              previousValue: existing.priority,
+              newValue: input.priority,
+            },
+          }),
+        );
+      }
+    }
+
+    const taskDetail = await tx.task.findUniqueOrThrow({
       where: { id: taskId },
       include: TASK_DETAIL_INCLUDE,
     });
+    return { taskDetail, systemEvents };
   });
 
-  return formatTaskSummaryDto(updated);
+  await publishPersistedTaskSystemMessages(updated.systemEvents);
+
+  return formatTaskSummaryDto(updated.taskDetail);
 }
 
 export async function changeAdminTaskDeadline(
@@ -617,6 +719,9 @@ export async function changeAdminTaskDeadline(
       );
     }
 
+    const deadlineChanged =
+      newDeadline.getTime() !== existing.submissionDeadline.getTime();
+
     await tx.task.update({
       where: { id: taskId },
       data: {
@@ -626,7 +731,7 @@ export async function changeAdminTaskDeadline(
       },
     });
 
-    await tx.taskActivity.create({
+    const activity = await tx.taskActivity.create({
       data: {
         taskId,
         actorId: adminId,
@@ -637,6 +742,7 @@ export async function changeAdminTaskDeadline(
           newDeadline: newDeadline.toISOString(),
         },
       },
+      select: { id: true },
     });
 
     const activeAssignments = await tx.taskAssignment.findMany({
@@ -662,13 +768,39 @@ export async function changeAdminTaskDeadline(
       });
     }
 
-    return tx.task.findUniqueOrThrow({
+    let sysEvent: PersistedTaskSystemEvent | null = null;
+    if (deadlineChanged) {
+      const actor = await tx.user.findUnique({
+        where: { id: adminId },
+        select: { fullName: true },
+      });
+      const actorName = actor?.fullName ?? 'Admin';
+      sysEvent = await createTaskSystemMessageInTx(tx, {
+        taskId,
+        dedupKey: `sys:DEADLINE_CHANGED:${taskId}:${activity.id}`,
+        content: `Deadline updated from ${formatSystemEventDate(existing.submissionDeadline)} to ${formatSystemEventDate(newDeadline)}.`,
+        metadata: {
+          eventType: 'DEADLINE_CHANGED',
+          taskId,
+          actorId: adminId,
+          actorName,
+          actorRole: 'ADMIN',
+          previousValue: existing.submissionDeadline.toISOString(),
+          newValue: newDeadline.toISOString(),
+        },
+      });
+    }
+
+    const taskDetail = await tx.task.findUniqueOrThrow({
       where: { id: taskId },
       include: TASK_DETAIL_INCLUDE,
     });
+    return { taskDetail, sysEvent };
   });
 
-  return formatTaskSummaryDto(updated);
+  await publishPersistedTaskSystemMessages([updated.sysEvent]);
+
+  return formatTaskSummaryDto(updated.taskDetail);
 }
 
 export async function reassignAdminTask(
@@ -725,7 +857,7 @@ export async function reassignAdminTask(
       },
     });
 
-    await tx.taskActivity.create({
+    const activity = await tx.taskActivity.create({
       data: {
         taskId,
         actorId: adminId,
@@ -739,6 +871,7 @@ export async function reassignAdminTask(
           statusResetToNotStarted: resetToNotStarted,
         },
       },
+      select: { id: true },
     });
 
     await enqueueNotification(tx, {
@@ -753,13 +886,46 @@ export async function reassignAdminTask(
       sendEmail: true,
     });
 
-    return tx.task.findUniqueOrThrow({
+    let sysEvent: PersistedTaskSystemEvent | null = null;
+    if (existing.assigneeId !== target.id) {
+      const actor = await tx.user.findUnique({
+        where: { id: adminId },
+        select: { fullName: true },
+      });
+      sysEvent = await createTaskSystemMessageInTx(tx, {
+        taskId,
+        dedupKey: `sys:TASK_REASSIGNED:${taskId}:${activity.id}`,
+        content: `Task reassigned from ${existing.assignee.fullName} to ${target.fullName}.`,
+        metadata: {
+          eventType: 'TASK_REASSIGNED',
+          taskId,
+          actorId: adminId,
+          actorName: actor?.fullName ?? 'Admin',
+          actorRole: 'ADMIN',
+          previousValue: existing.assignee.fullName,
+          newValue: target.fullName,
+          targetUserId: target.id,
+          targetUserName: target.fullName,
+        },
+        deactivateUserIds: [existing.assigneeId],
+        reactivateUserIds: [target.id],
+      });
+    } else {
+      await syncTaskConversationParticipantsInTx(tx, taskId, {
+        reactivateUserIds: [target.id],
+      });
+    }
+
+    const taskDetail = await tx.task.findUniqueOrThrow({
       where: { id: taskId },
       include: TASK_DETAIL_INCLUDE,
     });
+    return { taskDetail, sysEvent };
   });
 
-  return formatTaskSummaryDto(updated);
+  await publishPersistedTaskSystemMessages([updated.sysEvent]);
+
+  return formatTaskSummaryDto(updated.taskDetail);
 }
 
 export async function manageTaskAssignments(
@@ -814,6 +980,7 @@ export async function manageTaskAssignments(
       }
     }
 
+    let addedUsers: Array<{ id: string; fullName: string }> = [];
     if (input.addEmployeeIds && input.addEmployeeIds.length > 0) {
       const uniqueAdds = Array.from(new Set(input.addEmployeeIds));
       const validUsers = await tx.user.findMany({
@@ -823,6 +990,7 @@ export async function manageTaskAssignments(
       if (validUsers.length !== uniqueAdds.length) {
         throw new AppError(400, 'VALIDATION_ERROR', 'All added employees must be active');
       }
+      addedUsers = validUsers;
       for (const emp of validUsers) {
         await tx.taskAssignment.upsert({
           where: { taskId_employeeId: { taskId, employeeId: emp.id } },
@@ -883,7 +1051,7 @@ export async function manageTaskAssignments(
       }
     }
 
-    await tx.taskActivity.create({
+    const activity = await tx.taskActivity.create({
       data: {
         taskId,
         actorId: adminId,
@@ -895,15 +1063,64 @@ export async function manageTaskAssignments(
           teamLeadId: input.teamLeadId ?? null,
         },
       },
+      select: { id: true },
     });
 
-    return tx.task.findUniqueOrThrow({
+    const removedIds = input.removeEmployeeIds ?? [];
+    let sysEvent: PersistedTaskSystemEvent | null = null;
+    let convIdForRevoke: string | null = null;
+
+    if (addedUsers.length > 0) {
+      const actor = await tx.user.findUnique({
+        where: { id: adminId },
+        select: { fullName: true },
+      });
+      const actorName = actor?.fullName ?? 'Admin';
+      const addedNames = addedUsers.map(u => u.fullName).join(', ');
+      sysEvent = await createTaskSystemMessageInTx(tx, {
+        taskId,
+        dedupKey: `sys:TASK_ASSIGNED:${taskId}:${activity.id}`,
+        content: `${actorName} assigned this task to ${addedNames}.`,
+        metadata: {
+          eventType: 'TASK_ASSIGNED',
+          taskId,
+          actorId: adminId,
+          actorName,
+          actorRole: 'ADMIN',
+          newValue: addedNames,
+        },
+        deactivateUserIds: removedIds,
+        reactivateUserIds: input.addEmployeeIds ?? [],
+      });
+    } else {
+      convIdForRevoke = await syncTaskConversationParticipantsInTx(tx, taskId, {
+        deactivateUserIds: removedIds,
+        reactivateUserIds: input.addEmployeeIds ?? [],
+      });
+    }
+
+    const taskDetail = await tx.task.findUniqueOrThrow({
       where: { id: taskId },
       include: TASK_DETAIL_INCLUDE,
     });
+    return {
+      taskDetail,
+      sysEvent,
+      convIdForRevoke,
+      removedIds,
+    };
   });
 
-  return formatTaskSummaryDto(updated);
+  if (updated.sysEvent) {
+    await publishPersistedTaskSystemMessages([updated.sysEvent]);
+  } else if (updated.convIdForRevoke && updated.removedIds.length > 0) {
+    publishRevokeConversationParticipants({
+      conversationId: updated.convIdForRevoke,
+      userIds: updated.removedIds,
+    });
+  }
+
+  return formatTaskSummaryDto(updated.taskDetail);
 }
 
 export async function cancelAdminTask(
@@ -1034,7 +1251,7 @@ export async function approveTaskSubmission(
   target?: { assignmentId?: string; submissionId?: string },
 ) {
   const now = new Date();
-  return prisma.$transaction(async tx => {
+  const txResult = await prisma.$transaction(async tx => {
     const task = await tx.task.findUnique({
       where: { id: taskId },
       select: { id: true, title: true, assigneeId: true, status: true },
@@ -1123,12 +1340,40 @@ export async function approveTaskSubmission(
       sendEmail: true,
     });
 
-    return {
+    const actor = await tx.user.findUnique({
+      where: { id: adminId },
+      select: { fullName: true },
+    });
+    const actorName = actor?.fullName ?? 'Admin';
+    const sysEvent = await createTaskSystemMessageInTx(tx, {
       taskId,
-      status: allApproved ? ('APPROVED' as const) : task.status,
-      submission: updatedSubmission,
+      dedupKey: `sys:TASK_APPROVED:${latestPending.id}`,
+      content: `${actorName} approved this task.`,
+      metadata: {
+        eventType: 'TASK_APPROVED',
+        taskId,
+        actorId: adminId,
+        actorName,
+        actorRole: 'ADMIN',
+        submissionId: latestPending.id,
+        version: latestPending.version,
+        targetUserId: latestPending.submittedById,
+      },
+    });
+
+    return {
+      result: {
+        taskId,
+        status: allApproved ? ('APPROVED' as const) : task.status,
+        submission: updatedSubmission,
+      },
+      sysEvent,
     };
   });
+
+  await publishPersistedTaskSystemMessages([txResult.sysEvent]);
+
+  return txResult.result;
 }
 
 export async function rejectTaskSubmission(
@@ -1138,7 +1383,7 @@ export async function rejectTaskSubmission(
   target?: { assignmentId?: string; submissionId?: string },
 ) {
   const now = new Date();
-  return prisma.$transaction(async tx => {
+  const txResult = await prisma.$transaction(async tx => {
     const task = await tx.task.findUnique({
       where: { id: taskId },
       select: { id: true, title: true, assigneeId: true, status: true },
@@ -1220,12 +1465,40 @@ export async function rejectTaskSubmission(
       sendEmail: true,
     });
 
-    return {
+    const actor = await tx.user.findUnique({
+      where: { id: adminId },
+      select: { fullName: true },
+    });
+    const actorName = actor?.fullName ?? 'Admin';
+    const sysEvent = await createTaskSystemMessageInTx(tx, {
       taskId,
-      status: 'REJECTED' as const,
-      submission: updatedSubmission,
+      dedupKey: `sys:TASK_REJECTED:${latestPending.id}`,
+      content: `${actorName} rejected this submission.`,
+      metadata: {
+        eventType: 'TASK_REJECTED',
+        taskId,
+        actorId: adminId,
+        actorName,
+        actorRole: 'ADMIN',
+        submissionId: latestPending.id,
+        version: latestPending.version,
+        targetUserId: latestPending.submittedById,
+      },
+    });
+
+    return {
+      result: {
+        taskId,
+        status: 'REJECTED' as const,
+        submission: updatedSubmission,
+      },
+      sysEvent,
     };
   });
+
+  await publishPersistedTaskSystemMessages([txResult.sysEvent]);
+
+  return txResult.result;
 }
 
 // ---------------- Employee Services ----------------
@@ -1585,10 +1858,11 @@ export async function submitEmployeeWork(
 
   const now = new Date();
 
-  return prisma.$transaction(async tx => {
+  const txResult = await prisma.$transaction(async tx => {
     const assignment = await tx.taskAssignment.findFirst({
       where: { taskId, employeeId, isActive: true },
       include: {
+        employee: { select: { fullName: true } },
         task: { select: { id: true, title: true, status: true, submissionDeadline: true } },
       },
     });
@@ -1698,12 +1972,34 @@ export async function submitEmployeeWork(
       sendEmail: false,
     });
 
-    return {
+    const sysEvent = await createTaskSystemMessageInTx(tx, {
       taskId,
-      status: 'SUBMITTED' as const,
-      submission,
+      dedupKey: `sys:TASK_SUBMITTED:${submission.id}`,
+      content: `${assignment.employee.fullName} submitted this task for review.`,
+      metadata: {
+        eventType: 'TASK_SUBMITTED',
+        taskId,
+        actorId: employeeId,
+        actorName: assignment.employee.fullName,
+        actorRole: 'EMPLOYEE',
+        submissionId: submission.id,
+        version: nextVersion,
+      },
+    });
+
+    return {
+      result: {
+        taskId,
+        status: 'SUBMITTED' as const,
+        submission,
+      },
+      sysEvent,
     };
   });
+
+  await publishPersistedTaskSystemMessages([txResult.sysEvent]);
+
+  return txResult.result;
 }
 
 export async function listEmployeeSubmissions(

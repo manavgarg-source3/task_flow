@@ -6,6 +6,7 @@ import {
   renderNotificationEmail,
 } from '../modules/notifications/email.templates';
 import { PushProvider } from '../modules/notifications/fcm.provider';
+import { isUserActivelyViewingChatConversation } from '../realtime/chatEvents';
 import { logger } from '../utils/logger';
 
 const BACKOFF_SECONDS = [30, 120, 600, 1800, 7200];
@@ -161,6 +162,109 @@ export async function processOutboxRecord(
       if (!deps.pushProvider) {
         throw new Error('FCM push provider is not configured');
       }
+
+      const isChatMessage = Boolean(record.conversationId && record.messageId);
+      if (isChatMessage && record.conversationId && record.messageId) {
+        const [recipient, msg, participant, prefs] = await Promise.all([
+          prisma.user.findUnique({
+            where: { id: record.userId },
+            select: { isActive: true, role: true },
+          }),
+          prisma.message.findUnique({
+            where: { id: record.messageId },
+            select: {
+              id: true,
+              conversationId: true,
+              deletedAt: true,
+              conversation: {
+                select: {
+                  type: true,
+                  task: {
+                    select: {
+                      assigneeId: true,
+                      assignments: {
+                        where: { isActive: true },
+                        select: { employeeId: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          prisma.conversationParticipant.findUnique({
+            where: {
+              conversationId_userId: {
+                conversationId: record.conversationId,
+                userId: record.userId,
+              },
+            },
+            select: { isActive: true },
+          }),
+          prisma.notificationPreference.findUnique({
+            where: { userId: record.userId },
+            select: {
+              pushEnabled: true,
+              chatDirectPushEnabled: true,
+              chatTaskPushEnabled: true,
+              chatMuteActiveConversation: true,
+            },
+          }),
+        ]);
+
+        const effectivePrefs = prefs ?? {
+          pushEnabled: true,
+          chatDirectPushEnabled: true,
+          chatTaskPushEnabled: true,
+          chatMuteActiveConversation: true,
+        };
+
+        const hasTaskAccess =
+          msg?.conversation.type !== 'TASK' ||
+          recipient?.role === 'ADMIN' ||
+          (msg.conversation.task !== null &&
+            (msg.conversation.task.assigneeId === record.userId ||
+              msg.conversation.task.assignments.some(
+                a => a.employeeId === record.userId,
+              )));
+
+        const categoryEnabled =
+          msg?.conversation.type === 'DIRECT'
+            ? effectivePrefs.chatDirectPushEnabled
+            : effectivePrefs.chatTaskPushEnabled;
+
+        const suppressedByViewing =
+          effectivePrefs.chatMuteActiveConversation &&
+          isUserActivelyViewingChatConversation(
+            record.userId,
+            record.conversationId,
+          );
+
+        let suppressReason: string | null = null;
+        if (!recipient?.isActive || !participant?.isActive || !hasTaskAccess) {
+          suppressReason = 'Suppressed chat push: inactive or revoked participant';
+        } else if (!msg || msg.conversationId !== record.conversationId || msg.deletedAt) {
+          suppressReason = 'Suppressed chat push: message no longer active';
+        } else if (!effectivePrefs.pushEnabled || !categoryEnabled) {
+          suppressReason = 'Suppressed chat push: disabled by user preferences';
+        } else if (suppressedByViewing) {
+          suppressReason = 'Suppressed chat push: recipient actively viewing conversation';
+        }
+
+        if (suppressReason) {
+          await prisma.notificationOutbox.update({
+            where: { id: record.id },
+            data: {
+              status: 'SENT',
+              attempts: nextAttempts,
+              sentAt: now,
+              lastError: suppressReason,
+            },
+          });
+          return 'SENT';
+        }
+      }
+
       const deviceTokens = await prisma.deviceToken.findMany({
         where: { userId: record.userId },
         select: { fcmToken: true },
@@ -191,7 +295,18 @@ export async function processOutboxRecord(
                     : {}),
                 },
               }
-            : {}),
+            : isChatMessage
+              ? {
+                  android: {
+                    channelId: 'chat_messages',
+                    priority: 'high',
+                    visibility: 'private',
+                  },
+                  apns: {
+                    sound: 'default',
+                  },
+                }
+              : {}),
         });
 
         if (result.invalidTokens.length > 0) {

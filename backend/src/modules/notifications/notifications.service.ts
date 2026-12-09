@@ -78,6 +78,17 @@ export async function markAllNotificationsRead(userId: string): Promise<number> 
   return result.count;
 }
 
+const PREFERENCE_SELECT = {
+  pushEnabled: true,
+  emailEnabled: true,
+  deadlineReminders: true,
+  buzzerEnabled: true,
+  chatDirectPushEnabled: true,
+  chatTaskPushEnabled: true,
+  chatMuteActiveConversation: true,
+  updatedAt: true,
+} as const;
+
 export async function getNotificationPreferences(userId: string) {
   return prisma.notificationPreference.upsert({
     where: { userId },
@@ -88,14 +99,11 @@ export async function getNotificationPreferences(userId: string) {
       emailEnabled: true,
       deadlineReminders: true,
       buzzerEnabled: true,
+      chatDirectPushEnabled: true,
+      chatTaskPushEnabled: true,
+      chatMuteActiveConversation: true,
     },
-    select: {
-      pushEnabled: true,
-      emailEnabled: true,
-      deadlineReminders: true,
-      buzzerEnabled: true,
-      updatedAt: true,
-    },
+    select: PREFERENCE_SELECT,
   });
 }
 
@@ -106,6 +114,9 @@ export async function updateNotificationPreferences(
     emailEnabled?: boolean;
     deadlineReminders?: boolean;
     buzzerEnabled?: boolean;
+    chatDirectPushEnabled?: boolean;
+    chatTaskPushEnabled?: boolean;
+    chatMuteActiveConversation?: boolean;
   },
 ) {
   return prisma.notificationPreference.upsert({
@@ -121,6 +132,15 @@ export async function updateNotificationPreferences(
       ...(input.buzzerEnabled !== undefined
         ? { buzzerEnabled: input.buzzerEnabled }
         : {}),
+      ...(input.chatDirectPushEnabled !== undefined
+        ? { chatDirectPushEnabled: input.chatDirectPushEnabled }
+        : {}),
+      ...(input.chatTaskPushEnabled !== undefined
+        ? { chatTaskPushEnabled: input.chatTaskPushEnabled }
+        : {}),
+      ...(input.chatMuteActiveConversation !== undefined
+        ? { chatMuteActiveConversation: input.chatMuteActiveConversation }
+        : {}),
     },
     create: {
       userId,
@@ -128,14 +148,11 @@ export async function updateNotificationPreferences(
       emailEnabled: input.emailEnabled ?? true,
       deadlineReminders: input.deadlineReminders ?? true,
       buzzerEnabled: input.buzzerEnabled ?? true,
+      chatDirectPushEnabled: input.chatDirectPushEnabled ?? true,
+      chatTaskPushEnabled: input.chatTaskPushEnabled ?? true,
+      chatMuteActiveConversation: input.chatMuteActiveConversation ?? true,
     },
-    select: {
-      pushEnabled: true,
-      emailEnabled: true,
-      deadlineReminders: true,
-      buzzerEnabled: true,
-      updatedAt: true,
-    },
+    select: PREFERENCE_SELECT,
   });
 }
 
