@@ -34,7 +34,21 @@ erDiagram
     TASK ||--o{ NOTIFICATION : "references"
     TASK ||--o{ NOTIFICATION_OUTBOX : "triggers"
 
-    TASK_SUBMISSION ||--o{ TASK_LINK : "has submission links"
+    USER ||--o{ EMPLOYEE_BREAK_SESSION : "takes"
+    CONVERSATION ||--o{ CONVERSATION_PARTICIPANT : "authorizes"
+    CONVERSATION ||--o{ MESSAGE : "contains"
+    USER ||--o{ CONVERSATION_PARTICIPANT : "participates"
+    USER ||--o{ MESSAGE : "authors"
+    TASK ||--o| CONVERSATION : "has discussion"
+    MESSAGE ||--o{ MESSAGE_EDIT_HISTORY : "tracks edits"
+    MESSAGE ||--o{ MESSAGE_RECEIPT : "tracks delivery/read"
+    MESSAGE ||--o{ MESSAGE_REACTION : "has reactions"
+    MESSAGE ||--o{ MESSAGE : "replies to"
+    USER ||--o{ MESSAGE_RECEIPT : "acknowledges"
+    USER ||--o{ MESSAGE_REACTION : "reacts"
+    USER ||--o| CHAT_PRESENCE : "reports chat presence"
+    CONVERSATION ||--o{ NOTIFICATION_OUTBOX : "triggers chat push"
+    MESSAGE ||--o{ NOTIFICATION_OUTBOX : "references chat message"
 ```
 
 ---
@@ -50,7 +64,7 @@ erDiagram
 | **TaskSubmission → TaskLink (`SUBMISSION`)** | 1 : N | `Cascade`. Immutable URLs attached to a specific submission version (`v1`, `v2`, etc.). |
 | **Task → TaskActivity** | 1 : N | `Cascade`. Append-only audit log of every lifecycle transition, progress remark, edit, and review. |
 | **User → Notification** | 1 : N | `Cascade`. Stores per-user in-app notifications with optional `taskId` (`SetNull` if task removed). |
-| **User / Task → NotificationOutbox** | 1 : N | `Cascade` on User, `SetNull` on Task. Transactional outbox rows for reliable async FCM & Resend dispatch. |
+| **User / Task → NotificationOutbox** | 1 : N | `Cascade` on User, `SetNull` on Task, Conversation, and Message. Transactional outbox rows for reliable async FCM & Resend dispatch. |
 | **User → RefreshToken / DeviceToken** | 1 : N | `Cascade`. Supports multi-device login; password change or deactivation revokes all `RefreshToken` rows. |
 | **User → PersonalTaskCategory** | 1 : N | `Cascade`. Owner-scoped categories with unique `(ownerId, nameNormalized)`. Deleting a custom category sets `PersonalTask.categoryId = NULL`. |
 | **User → PersonalTask → PersonalTaskActivity** | 1 : N : N | `Cascade`. Strictly private to `ownerId`; zero cross-references to organization `Task` or `TaskActivity`. |
@@ -61,3 +75,8 @@ erDiagram
 | **User → EmployeeAvailability** | 1 : 1 | `Cascade` on `User`, `SetNull` on `activeBreakId`. Enforces `ON_BREAK <-> activeBreakId IS NOT NULL` while keeping presence (`ONLINE \| OFFLINE`) separate. |
 | **User → EmployeeBreakSession** | 1 : N | `Cascade` on `User`. Partial unique index guarantees at most one `ACTIVE` break per employee; `COMPLETED` sessions remain immutable history. |
 | **User / Break → EmployeeAvailabilityEvent** | 1 : N | `Cascade` on `User`, `SetNull` on `breakSessionId`. Stores lifecycle transitions without polluting `TaskActivity` or personal task logs. |
+| **Task → Conversation (`TASK`)** | 1 : 0..1 | `Cascade`. Canonical organization task discussion (`@unique taskId`). Never linked to `PersonalTask`. |
+| **Conversation → ConversationParticipant** | 1 : N | `Cascade`. Unique `(conversationId, userId)`; task reassignment sets removed user `isActive = false` rather than deleting history. |
+| **Conversation → Message → MessageEditHistory** | 1 : N : N | `Cascade`. Server timestamps preserved; `senderId` & `deletedById` use `SetNull` if an account were ever pruned. |
+| **Message → Message (Reply)** | 1 : N | `SetNull` on `replyToMessageId`. Same-conversation reference validated at write time; replies retain deleted placeholders when parent is soft-deleted. |
+| **Message / User → MessageReaction** | 1 : N | `Cascade` on `Message` and `User`. Unique `(messageId, userId, emoji)` enforces at most one reaction per emoji per user per message. |

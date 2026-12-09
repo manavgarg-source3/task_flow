@@ -3,6 +3,7 @@ import { AppEnv } from '../config/env';
 import { createAuthRouter } from '../modules/auth/auth.routes';
 import { createAvailabilityRouter } from '../modules/availability/availability.routes';
 import { createBuzzerRouter } from '../modules/buzzer/buzzer.routes';
+import { createChatRouter } from '../modules/chat/chat.routes';
 import { createEmployeesRouter } from '../modules/employees/employees.routes';
 import { createAnalyticsRouter } from '../modules/analytics/analytics.routes';
 import { createNotificationsRouter } from '../modules/notifications/notifications.routes';
@@ -26,5 +27,6 @@ export function createV1Router({ env, healthDeps }: V1RouterOptions): Router {
   router.use(createPersonalTasksRouter(env));
   router.use(createAnalyticsRouter(env));
   router.use(createAvailabilityRouter(env));
+  router.use(createChatRouter(env));
   return router;
 }

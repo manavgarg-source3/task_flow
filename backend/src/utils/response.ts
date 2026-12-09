@@ -8,11 +8,17 @@ export interface PaginationMeta {
   hasMore: boolean;
 }
 
+export interface CursorPaginationMeta {
+  limit: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
 export function sendSuccess<T>(
   res: Response,
   data: T,
   statusCode: number = 200,
-  meta?: PaginationMeta,
+  meta?: PaginationMeta | CursorPaginationMeta,
 ): Response {
   return res.status(statusCode).json({
     success: true,

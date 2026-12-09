@@ -257,7 +257,8 @@
 | `GET` | `/notifications` | Paginated in-app notifications + `unreadCount`. |
 | `PATCH` | `/notifications/:id/read` | Mark single notification read. |
 | `POST` | `/notifications/read-all` | Mark all notifications read for current user. |
-| `PATCH` | `/settings/notifications` | Update `pushEnabled`, `emailEnabled`, `deadlineReminders`, `buzzerEnabled`. |
+| `GET` | `/settings/notifications` | Fetch current user's notification preferences (including `chatDirectPushEnabled`, `chatTaskPushEnabled`, `chatMuteActiveConversation`). |
+| `PATCH` | `/settings/notifications` | Update `pushEnabled`, `emailEnabled`, `deadlineReminders`, `buzzerEnabled`, `chatDirectPushEnabled`, `chatTaskPushEnabled`, `chatMuteActiveConversation`. |
 | `POST` | `/devices/token` | Register/update FCM device token (`{ "fcmToken": "...", "platform": "ios|android" }`). |
 
 ---
@@ -338,3 +339,20 @@ All endpoints derive `ownerId = req.auth.userId`, reject client-supplied `ownerI
 | `GET` | `/availability/me/history` | Employee-only paginated break session history with optional `breakType` and date filters. |
 | `GET` | `/admin/availability` | Admin-only read-only list of organization employees' availability, active breaks, presence (`ONLINE \| OFFLINE`), and `lastSeenAt`. |
 | `GET` | `/admin/availability/:employeeId` | Admin-only read-only availability snapshot, break history, and lifecycle events scoped to Admin's organization. |
+| `POST` | `/conversations/direct` | Create or retrieve canonical 1-to-1 `ADMIN ↔ EMPLOYEE` conversation in the caller's organization (`employeeId`, `adminId`, or `recipientId`). |
+| `GET` | `/conversations` | Cursor-paginated inbox (`type`, `unreadOnly`, `search`, `cursor`, `limit`) returning active conversations, last message preview, and authoritative unread count. |
+| `GET` | `/conversations/contacts` | Role-isolated direct chat contact list (`ADMIN` receives active same-org employees; `EMPLOYEE` receives active same-org admins). |
+| `GET` | `/conversations/:conversationId` | Fetch conversation metadata and active participant profiles (requires active `ConversationParticipant`). |
+| `GET` | `/conversations/search` | Search authorized active conversations (`q` `2..100` chars, optional `conversationId`, `type`, `cursor`, `limit <= 50`), excluding soft-deleted messages (`60 req/min/user`). |
+| `GET` | `/conversations/:conversationId/messages` | Cursor-paginated chronological message history (`cursor`, `after`, `aroundMessageId`, `limit <= 100`, oldest-to-newest per page). |
+| `POST` | `/conversations/:conversationId/messages` | Send sanitized text message (`1..4000` chars) with optional `clientMessageId`, same-conversation `replyToMessageId`, per-user rate limit (`60/min`), and transactional FCM `NotificationOutbox` enqueueing. |
+| `PATCH` | `/conversations/:conversationId/messages/:messageId` | Edit sender's own non-deleted `USER` message within the 15-minute window, preserving prior text in `MessageEditHistory` and emitting `chat:message:edited`. |
+| `DELETE` | `/conversations/:conversationId/messages/:messageId` | Soft-delete sender's own `USER` message (`deletedAt`, `deletedById`), archive prior text in `MessageEditHistory`, replace visible content with deleted placeholder, and emit `chat:message:deleted`. |
+| `POST` | `/conversations/:conversationId/messages/:messageId/reactions` | Add an allowlisted Unicode emoji reaction to a non-deleted `USER` message (`emoji`) and emit `chat:message:reaction_updated`. |
+| `DELETE` | `/conversations/:conversationId/messages/:messageId/reactions` | Remove the caller's emoji reaction (`?emoji=` or JSON body) and emit `chat:message:reaction_updated`. |
+| `POST` | `/conversations/:conversationId/read` | Update caller's `lastReadAt` read watermark for authoritative unread count calculation. |
+| `GET` | `/tasks/:taskId/conversation` | Fetch (or idempotently sync) canonical `TASK` discussion for an organization `Task` (excludes `PersonalTask`; restricted to creator/current assignees). |
+| `GET` | `/conversations/unread-summary` | Authoritative per-conversation and total unread count summary for the authenticated caller. |
+| `POST` | `/conversations/:conversationId/delivered` | Batch delivery acknowledgment (`messageIds`) setting `MessageReceipt.deliveredAt` strictly for caller's recipient rows and emitting `chat:message:delivery_updated`. |
+| `GET` | `/conversations/:conversationId/messages?after=...` | Forward chronological cursor sync returning missed messages strictly after caller's last confirmed cursor (`after` is mutually exclusive with `cursor`). |
+| `POST` | `/conversations/:conversationId/read` | Advances caller's `lastReadAt` (with optional `upToMessageId`), transitions `MessageReceipt.deliveredAt`/`readAt`, and broadcasts read & unread updates. |

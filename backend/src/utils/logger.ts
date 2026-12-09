@@ -21,6 +21,8 @@ export function createLogger(level: string = 'info', nodeEnv: string = 'developm
         '*.RESEND_API_KEY',
         '*.FIREBASE_PRIVATE_KEY',
         '*.invitationToken',
+        '*.content',
+        '*.previousContent',
       ],
       censor: '[REDACTED]',
     },

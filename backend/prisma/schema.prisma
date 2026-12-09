@@ -67,6 +67,9 @@ enum NotificationType {
   ORGANIZATION_MONTHLY_REPORT
   EMPLOYEE_BREAK_STARTED
   EMPLOYEE_BREAK_ENDED
+  CHAT_DIRECT_MESSAGE
+  CHAT_TASK_MESSAGE
+  CHAT_MESSAGE_REPLY
 }
 
 enum BuzzerStatus {
@@ -281,6 +284,14 @@ model User {
   availability            EmployeeAvailability?
   breakSessions           EmployeeBreakSession[]
   availabilityEvents      EmployeeAvailabilityEvent[]
+  createdConversations    Conversation[]            @relation("ConversationCreator")
+  conversationMemberships ConversationParticipant[] @relation("ConversationMember")
+  sentChatMessages        Message[]                 @relation("MessageSender")
+  deletedChatMessages     Message[]                 @relation("MessageDeleter")
+  editedChatMessages      MessageEditHistory[]      @relation("MessageEditor")
+  messageReceipts         MessageReceipt[]          @relation("MessageRecipient")
+  messageReactions        MessageReaction[]
+  chatPresence            ChatPresence?
 
   @@index([role, isActive])
   @@index([organizationId, role, isActive])
@@ -322,6 +333,7 @@ model Task {
   activities     TaskActivity[]
   notifications  Notification[]
   outboxEvents   NotificationOutbox[]
+  conversation   Conversation?
 
   @@index([assigneeId, status])
   @@index([status, submissionDeadline])
@@ -439,13 +451,16 @@ model Notification {
 }
 
 model NotificationPreference {
-  id                String   @id @default(uuid()) @db.Uuid
-  userId            String   @unique @db.Uuid
-  pushEnabled       Boolean  @default(true)
-  emailEnabled      Boolean  @default(true)
-  deadlineReminders Boolean  @default(true)
-  buzzerEnabled     Boolean  @default(true)
-  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+  id                         String   @id @default(uuid()) @db.Uuid
+  userId                     String   @unique @db.Uuid
+  pushEnabled                Boolean  @default(true)
+  emailEnabled               Boolean  @default(true)
+  deadlineReminders          Boolean  @default(true)
+  buzzerEnabled              Boolean  @default(true)
+  chatDirectPushEnabled      Boolean  @default(true)
+  chatTaskPushEnabled        Boolean  @default(true)
+  chatMuteActiveConversation Boolean  @default(true)
+  updatedAt                  DateTime @updatedAt @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -537,6 +552,8 @@ model NotificationOutbox {
   buzzerCallId            String?          @db.Uuid
   notificationId          String?          @db.Uuid
   monthlyReportDeliveryId String?          @db.Uuid
+  conversationId          String?          @db.Uuid
+  messageId               String?          @db.Uuid
   channel                 OutboxChannel
   eventType               NotificationType
   status                  OutboxStatus     @default(PENDING)
@@ -554,11 +571,15 @@ model NotificationOutbox {
   task                  Task?                  @relation(fields: [taskId], references: [id], onDelete: SetNull)
   buzzerCall            BuzzerCall?            @relation(fields: [buzzerCallId], references: [id], onDelete: Cascade)
   monthlyReportDelivery MonthlyReportDelivery? @relation(fields: [monthlyReportDeliveryId], references: [id], onDelete: SetNull)
+  conversation          Conversation?          @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  message               Message?               @relation(fields: [messageId], references: [id], onDelete: SetNull)
 
   @@index([status, nextRetryAt])
   @@index([userId, createdAt(sort: Desc)])
   @@index([buzzerCallId])
   @@index([monthlyReportDeliveryId])
+  @@index([conversationId])
+  @@index([messageId])
 }
 
 model MonthlyReportDelivery {
@@ -793,4 +814,149 @@ model EmployeeAvailabilityEvent {
   breakSession EmployeeBreakSession? @relation(fields: [breakSessionId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt(sort: Desc)])
+}
+
+enum ConversationType {
+  DIRECT
+  TASK
+}
+
+enum MessageType {
+  TEXT
+  SYSTEM_EVENT
+}
+
+enum MessageSenderType {
+  USER
+  SYSTEM
+}
+
+model Conversation {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  type           ConversationType
+  taskId         String?          @unique @db.Uuid
+  directPairKey  String?          @unique @db.VarChar(80)
+  createdById    String           @db.Uuid
+  lastMessageAt  DateTime?        @db.Timestamptz(6)
+  archivedAt     DateTime?        @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(6)
+
+  task         Task?                     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdBy    User                      @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  participants ConversationParticipant[]
+  messages     Message[]
+  outboxEvents NotificationOutbox[]
+
+  @@index([organizationId, type, lastMessageAt(sort: Desc)])
+  @@index([lastMessageAt(sort: Desc)])
+}
+
+model ConversationParticipant {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @db.Uuid
+  userId         String    @db.Uuid
+  joinedAt       DateTime  @default(now()) @db.Timestamptz(6)
+  lastReadAt     DateTime? @db.Timestamptz(6)
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation("ConversationMember", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, isActive, lastReadAt])
+  @@index([conversationId, isActive])
+}
+
+model Message {
+  id               String            @id @default(uuid()) @db.Uuid
+  conversationId   String            @db.Uuid
+  senderId         String?           @db.Uuid
+  senderType       MessageSenderType @default(USER)
+  messageType      MessageType       @default(TEXT)
+  clientMessageId  String?           @db.VarChar(64)
+  content          String            @db.Text
+  metadata         Json?             @db.JsonB
+  replyToMessageId String?           @db.Uuid
+  editedAt         DateTime?         @db.Timestamptz(6)
+  deletedAt        DateTime?         @db.Timestamptz(6)
+  deletedById      String?           @db.Uuid
+  createdAt        DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(6)
+
+  conversation   Conversation         @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User?                @relation("MessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  deletedBy      User?                @relation("MessageDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
+  replyToMessage Message?             @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies        Message[]            @relation("MessageReplies")
+  editHistory    MessageEditHistory[]
+  receipts       MessageReceipt[]
+  reactions      MessageReaction[]
+  outboxEvents   NotificationOutbox[]
+
+  @@unique([conversationId, clientMessageId])
+  @@index([conversationId, createdAt, id])
+  @@index([senderId, createdAt(sort: Desc)])
+  @@index([replyToMessageId])
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  emoji     String   @db.VarChar(16)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@index([userId])
+}
+
+model MessageReceipt {
+  id          String    @id @default(uuid()) @db.Uuid
+  messageId   String    @db.Uuid
+  recipientId String    @db.Uuid
+  deliveredAt DateTime? @db.Timestamptz(6)
+  readAt      DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  recipient User    @relation("MessageRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, recipientId])
+  @@index([recipientId, readAt])
+  @@index([messageId])
+}
+
+model ChatPresence {
+  userId         String    @id @db.Uuid
+  organizationId String    @db.Uuid
+  isOnline       Boolean   @default(false)
+  lastSeenAt     DateTime? @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, isOnline])
+}
+
+model MessageEditHistory {
+  id              String   @id @default(uuid()) @db.Uuid
+  messageId       String   @db.Uuid
+  previousContent String   @db.Text
+  editedById      String   @db.Uuid
+  editedAt        DateTime @default(now()) @db.Timestamptz(6)
+
+  message  Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  editedBy User    @relation("MessageEditor", fields: [editedById], references: [id], onDelete: Restrict)
+
+  @@index([messageId, editedAt(sort: Desc)])
 }
