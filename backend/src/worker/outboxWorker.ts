@@ -3,7 +3,9 @@ import { prisma } from '../database/prisma';
 import { EmailProvider } from '../modules/notifications/email.provider';
 import {
   renderEmployeeInvitationEmail,
+  renderMeetingEmail,
   renderNotificationEmail,
+  MeetingEmailTemplateInput,
 } from '../modules/notifications/email.templates';
 import { PushProvider } from '../modules/notifications/fcm.provider';
 import { isUserActivelyViewingChatConversation } from '../realtime/chatEvents';
@@ -106,6 +108,42 @@ export async function processOutboxRecord(
           idempotencyKey: record.idempotencyKey,
           suppressCc: payload.suppressCc !== false,
         });
+      } else if (payload.templateType === 'MEETING_EMAIL') {
+        const rendered = renderMeetingEmail({
+          variant: String(payload.variant ?? 'INVITATION') as MeetingEmailTemplateInput['variant'],
+          recipientName: String(payload.recipientName ?? 'Team Member'),
+          meetingTitle: String(payload.meetingTitle ?? payload.title ?? 'Meeting'),
+          description: payload.description ? String(payload.description) : null,
+          dateLabel: String(payload.dateLabel ?? ''),
+          timeRangeLabel: String(payload.timeRangeLabel ?? ''),
+          timeZone: String(payload.timeZone ?? 'UTC'),
+          previousDateLabel: payload.previousDateLabel
+            ? String(payload.previousDateLabel)
+            : null,
+          previousTimeRangeLabel: payload.previousTimeRangeLabel
+            ? String(payload.previousTimeRangeLabel)
+            : null,
+          location: payload.location ? String(payload.location) : null,
+          externalUrl: payload.externalUrl ? String(payload.externalUrl) : null,
+          organizerName: payload.organizerName ? String(payload.organizerName) : null,
+          participantNames: Array.isArray(payload.participantNames)
+            ? payload.participantNames.map(String)
+            : [],
+          cancellationReason: payload.cancellationReason
+            ? String(payload.cancellationReason)
+            : null,
+          reminderLeadLabel: payload.reminderLeadLabel
+            ? String(payload.reminderLeadLabel)
+            : null,
+        });
+        await deps.emailProvider.sendEmail({
+          to,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+          idempotencyKey: record.idempotencyKey,
+          suppressCc: true,
+        });
       } else {
         const rendered = renderNotificationEmail({
           title: String(payload.title ?? 'TaskFlow Update'),
@@ -188,6 +226,14 @@ export async function processOutboxRecord(
                       },
                     },
                   },
+                  assignmentGroup: {
+                    select: {
+                      snapshots: {
+                        where: { isActiveParticipant: true },
+                        select: { employeeId: true },
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -226,7 +272,11 @@ export async function processOutboxRecord(
             (msg.conversation.task.assigneeId === record.userId ||
               msg.conversation.task.assignments.some(
                 a => a.employeeId === record.userId,
-              )));
+              ))) ||
+          (msg.conversation.assignmentGroup !== null &&
+            msg.conversation.assignmentGroup.snapshots.some(
+              s => s.employeeId === record.userId,
+            ));
 
         const categoryEnabled =
           msg?.conversation.type === 'DIRECT'
@@ -259,6 +309,62 @@ export async function processOutboxRecord(
               attempts: nextAttempts,
               sentAt: now,
               lastError: suppressReason,
+            },
+          });
+          return 'SENT';
+        }
+      }
+
+      const isMeetingUpdate = Boolean(record.meetingId);
+      if (isMeetingUpdate && record.meetingId) {
+        const [recipient, meeting] = await Promise.all([
+          prisma.user.findUnique({
+            where: { id: record.userId },
+            select: { isActive: true },
+          }),
+          prisma.meeting.findUnique({
+            where: { id: record.meetingId },
+            select: {
+              id: true,
+              status: true,
+              createdById: true,
+              participants: {
+                where: { employeeId: record.userId },
+                select: { employeeId: true },
+              },
+            },
+          }),
+        ]);
+
+        const isRemovalOrCancel =
+          record.eventType === 'MEETING_CANCELLED' ||
+          record.eventType === 'MEETING_PARTICIPANT_REMOVED';
+        const hasMeetingMembership =
+          meeting !== null &&
+          (meeting.createdById === record.userId ||
+            meeting.participants.length > 0);
+
+        let meetingSuppressReason: string | null = null;
+        if (!recipient?.isActive) {
+          meetingSuppressReason = 'Suppressed meeting push: recipient inactive';
+        } else if (!meeting) {
+          meetingSuppressReason = 'Suppressed meeting push: meeting missing';
+        } else if (
+          !isRemovalOrCancel &&
+          (meeting.status !== 'SCHEDULED' || !hasMeetingMembership)
+        ) {
+          meetingSuppressReason =
+            'Suppressed meeting push: meeting no longer scheduled or access revoked';
+        }
+
+        if (meetingSuppressReason) {
+          await prisma.notificationOutbox.update({
+            where: { id: record.id },
+            data: {
+              status: 'SENT',
+              attempts: nextAttempts,
+              sentAt: now,
+              lastError: meetingSuppressReason,
             },
           });
           return 'SENT';
@@ -306,7 +412,18 @@ export async function processOutboxRecord(
                     sound: 'default',
                   },
                 }
-              : {}),
+              : isMeetingUpdate
+                ? {
+                    android: {
+                      channelId: 'meeting_updates',
+                      priority: 'high',
+                      visibility: 'private',
+                    },
+                    apns: {
+                      sound: 'default',
+                    },
+                  }
+                : {}),
         });
 
         if (result.invalidTokens.length > 0) {

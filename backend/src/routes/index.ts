@@ -9,6 +9,8 @@ import { createAnalyticsRouter } from '../modules/analytics/analytics.routes';
 import { createNotificationsRouter } from '../modules/notifications/notifications.routes';
 import { createPersonalTasksRouter } from '../modules/personalTasks/personalTasks.routes';
 import { createTasksRouter } from '../modules/tasks/tasks.routes';
+import { createMeetingsRouter } from '../modules/meetings/meetings.routes';
+import { createTeamsRouter } from '../modules/teams/teams.routes';
 import { createHealthRouter, HealthRouterDeps } from './health.routes';
 
 export interface V1RouterOptions {
@@ -21,6 +23,7 @@ export function createV1Router({ env, healthDeps }: V1RouterOptions): Router {
   router.use(createHealthRouter(healthDeps));
   router.use(createAuthRouter(env));
   router.use(createEmployeesRouter(env));
+  router.use(createTeamsRouter(env));
   router.use(createNotificationsRouter(env));
   router.use(createTasksRouter(env));
   router.use(createBuzzerRouter(env));
@@ -28,5 +31,6 @@ export function createV1Router({ env, healthDeps }: V1RouterOptions): Router {
   router.use(createAnalyticsRouter(env));
   router.use(createAvailabilityRouter(env));
   router.use(createChatRouter(env));
+  router.use(createMeetingsRouter(env));
   return router;
 }

@@ -23,6 +23,9 @@ export async function listUserNotifications(
       select: {
         id: true,
         taskId: true,
+        meetingId: true,
+        teamId: true,
+        assignmentGroupId: true,
         type: true,
         title: true,
         body: true,

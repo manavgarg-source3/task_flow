@@ -35,7 +35,7 @@ const envSchema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
 
   // Organization & Worker Scheduling
-  ORG_TIMEZONE: z.string().min(1).default('UTC'),
+  ORG_TIMEZONE: z.string().min(1).default('Asia/Kolkata'),
   OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(500).default(5000),
   DEADLINE_CRON_INTERVAL_MS: z.coerce.number().int().min(10000).default(900000),
   DEADLINE_REMINDER_HOURS: z.coerce.number().int().min(1).max(168).default(24),
@@ -45,6 +45,11 @@ const envSchema = z.object({
   PERSONAL_REMINDER_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
   PERSONAL_RECURRENCE_HORIZON_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   PERSONAL_REMINDER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+
+  // Meetings Management Reminder Worker Scheduling
+  MEETING_REMINDER_OFFSETS_MINUTES: z.string().trim().min(1).default('1440,30'),
+  MEETING_REMINDER_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
+  MEETING_REMINDER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
 
   // Monthly Productivity Report Scheduling
   MONTHLY_REPORT_CRON_INTERVAL_MS: z.coerce.number().int().min(5000).default(3600000),
@@ -57,8 +62,11 @@ const envSchema = z.object({
   BUZZER_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
 
   // Real-Time Connection Presence Configuration
-  PRESENCE_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(5000).max(120000).default(25000),
-  PRESENCE_HEARTBEAT_TIMEOUT_MS: z.coerce.number().int().min(10000).max(600000).default(60000),
+  PRESENCE_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(5000).max(120000).default(30000),
+  PRESENCE_HEARTBEAT_TIMEOUT_MS: z.coerce.number().int().min(10000).max(600000).default(90000),
+  PRESENCE_STALE_THRESHOLD_MS: z.coerce.number().int().min(15000).max(600000).default(90000),
+  PRESENCE_EXPIRY_TIMEOUT_MS: z.coerce.number().int().min(30000).max(3600000).default(300000),
+  PRESENCE_SWEEP_INTERVAL_MS: z.coerce.number().int().min(5000).max(120000).default(15000),
 
   // Push Notifications (FCM)
   FIREBASE_PROJECT_ID: z.string().optional(),
@@ -119,6 +127,20 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
 }
 
 let cachedEnv: AppEnv | null = null;
+
+export function parseMeetingReminderOffsetsMinutes(raw?: string): number[] {
+  const source = (raw ?? '1440,30').trim();
+  const parsed = source
+    .split(',')
+    .map(part => Number(part.trim()))
+    .filter(num => Number.isInteger(num) && num >= 1 && num <= 10080);
+
+  if (parsed.length === 0) {
+    return [1440, 30];
+  }
+
+  return Array.from(new Set(parsed)).sort((a, b) => b - a);
+}
 
 export function loadEnv(): AppEnv {
   if (cachedEnv) {

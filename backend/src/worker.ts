@@ -5,9 +5,11 @@ import { FcmPushProvider, PushProvider } from './modules/notifications/fcm.provi
 import { logger } from './utils/logger';
 import { runDeadlineScan } from './worker/deadlineScheduler';
 import { runMonthlyReportCron } from './worker/monthlyReportWorker';
+import { runMeetingReminderCycle } from './worker/meetingReminderWorker';
 import { runOutboxCycle } from './worker/outboxWorker';
 import { runPersonalRecurrenceCycle } from './worker/personalRecurrenceWorker';
 import { runPersonalReminderCycle } from './worker/personalReminderWorker';
+import { runPresenceExpiryCycle } from './worker/presenceExpiryWorker';
 
 async function startWorker(): Promise<void> {
   const env = loadEnv();
@@ -76,12 +78,34 @@ async function startWorker(): Promise<void> {
     });
   }, env.MONTHLY_REPORT_CRON_INTERVAL_MS);
 
+  const presenceExpiryTimer = setInterval(() => {
+    if (shuttingDown) return;
+    runPresenceExpiryCycle({
+      staleThresholdMs: env.PRESENCE_STALE_THRESHOLD_MS,
+      expiryTimeoutMs: env.PRESENCE_EXPIRY_TIMEOUT_MS,
+    }).catch((err: unknown) => {
+      logger.error({ err }, 'Presence expiry worker cycle failed');
+    });
+  }, env.PRESENCE_SWEEP_INTERVAL_MS);
+
+  const meetingReminderTimer = setInterval(() => {
+    if (shuttingDown) return;
+    runMeetingReminderCycle({
+      emailProvider,
+      pushProvider,
+      dispatchOutbox: false,
+    }).catch((err: unknown) => {
+      logger.error({ err }, 'Meeting reminder worker cycle failed');
+    });
+  }, env.MEETING_REMINDER_POLL_INTERVAL_MS);
+
   logger.info(
     {
       outboxPollMs: env.OUTBOX_POLL_INTERVAL_MS,
       deadlineCronMs: env.DEADLINE_CRON_INTERVAL_MS,
       personalRecurrenceCronMs: env.PERSONAL_RECURRENCE_CRON_INTERVAL_MS,
       personalReminderPollMs: env.PERSONAL_REMINDER_POLL_INTERVAL_MS,
+      meetingReminderPollMs: env.MEETING_REMINDER_POLL_INTERVAL_MS,
       orgTimezone: env.ORG_TIMEZONE,
     },
     'TaskFlow background worker started',
@@ -96,6 +120,8 @@ async function startWorker(): Promise<void> {
     clearInterval(personalRecurrenceTimer);
     clearInterval(personalReminderTimer);
     clearInterval(monthlyReportTimer);
+    clearInterval(presenceExpiryTimer);
+    clearInterval(meetingReminderTimer);
     await disconnectPrisma();
     process.exit(0);
   };

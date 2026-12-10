@@ -370,3 +370,145 @@ export function renderAdminOrgMonthlyReportEmail(
 
   return { subject: title, html, text };
 }
+
+export type MeetingEmailVariant =
+  | 'INVITATION'
+  | 'ADMIN_CONFIRMATION'
+  | 'RESCHEDULED'
+  | 'CANCELLED'
+  | 'REMINDER'
+  | 'PARTICIPANT_REMOVED';
+
+export interface MeetingEmailTemplateInput {
+  variant: MeetingEmailVariant;
+  recipientName: string;
+  meetingTitle: string;
+  description?: string | null;
+  dateLabel: string;
+  timeRangeLabel: string;
+  timeZone: string;
+  previousDateLabel?: string | null;
+  previousTimeRangeLabel?: string | null;
+  location?: string | null;
+  externalUrl?: string | null;
+  organizerName?: string | null;
+  participantNames?: string[];
+  cancellationReason?: string | null;
+  reminderLeadLabel?: string | null;
+}
+
+export function renderMeetingEmail(
+  input: MeetingEmailTemplateInput,
+): EmailTemplateResult {
+  const displayTimeZone = 'IST';
+  let heading = `Meeting Invitation: ${input.meetingTitle}`;
+  let leadSentence = `You have been invited to "${input.meetingTitle}".`;
+
+  if (input.variant === 'ADMIN_CONFIRMATION') {
+    heading = `Meeting Scheduled: ${input.meetingTitle}`;
+    leadSentence = `Your meeting "${input.meetingTitle}" has been scheduled and invitations have been queued for the selected participants.`;
+  } else if (input.variant === 'RESCHEDULED') {
+    heading = `Meeting Rescheduled: ${input.meetingTitle}`;
+    leadSentence = `The schedule for "${input.meetingTitle}" has been updated. Please review the new date and time below.`;
+  } else if (input.variant === 'CANCELLED') {
+    heading = `Meeting Cancelled: ${input.meetingTitle}`;
+    leadSentence = `The meeting "${input.meetingTitle}" has been cancelled.`;
+  } else if (input.variant === 'REMINDER') {
+    heading = `Meeting Reminder: ${input.meetingTitle}`;
+    leadSentence = input.reminderLeadLabel
+      ? `Reminder (${input.reminderLeadLabel}): "${input.meetingTitle}" is coming up soon.`
+      : `Reminder: "${input.meetingTitle}" is starting soon.`;
+  } else if (input.variant === 'PARTICIPANT_REMOVED') {
+    heading = `Removed from Meeting: ${input.meetingTitle}`;
+    leadSentence = `You have been removed from the participant list for "${input.meetingTitle}".`;
+  }
+
+  const prevHtml =
+    input.variant === 'RESCHEDULED' && input.previousDateLabel && input.previousTimeRangeLabel
+      ? `<p style="margin:0 0 8px 0;font-size:13px;color:#77766E;"><strong>Previous Time:</strong> <span style="text-decoration:line-through;">${escapeHtml(input.previousDateLabel)} • ${escapeHtml(input.previousTimeRangeLabel)} (${displayTimeZone})</span></p>`
+      : '';
+
+  const locationHtml = input.location
+    ? `<p style="margin:6px 0 0 0;font-size:13px;color:#292A26;"><strong>Location:</strong> ${escapeHtml(input.location)}</p>`
+    : '';
+
+  const agendaHtml = input.description
+    ? `<div style="margin:12px 0 0 0;padding:12px;background:#FFFCF7;border:1px solid #E5DED2;border-radius:8px;font-size:13px;color:#292A26;">
+         <div style="font-size:11px;font-weight:700;color:#75816B;letter-spacing:0.5px;margin-bottom:4px;">AGENDA & NOTES</div>
+         <div style="white-space:pre-line;">${escapeHtml(input.description)}</div>
+       </div>`
+    : '';
+
+  const cancelHtml =
+    input.variant === 'CANCELLED' && input.cancellationReason
+      ? `<p style="margin:10px 0 0 0;padding:10px 12px;background:#F6E5E2;border:1px solid #E4BCB6;border-radius:8px;font-size:13px;color:#B65F52;"><strong>Cancellation Reason:</strong> ${escapeHtml(input.cancellationReason)}</p>`
+      : '';
+
+  const joinBtnHtml =
+    input.externalUrl && input.variant !== 'CANCELLED' && input.variant !== 'PARTICIPANT_REMOVED'
+      ? `<div style="margin:14px 0 0 0;">
+           <a href="${escapeHtml(input.externalUrl)}" style="display:inline-block;padding:10px 16px;background:#A66B52;color:#FFFCF7;text-decoration:none;border-radius:8px;font-size:13px;font-weight:600;">Open Meeting Link</a>
+           <div style="margin-top:6px;font-size:11px;color:#77766E;word-break:break-all;">${escapeHtml(input.externalUrl)}</div>
+         </div>`
+      : '';
+
+  const participants = input.participantNames ?? [];
+  const participantHtml =
+    participants.length > 0 && input.variant !== 'PARTICIPANT_REMOVED'
+      ? `<div style="margin:12px 0 0 0;font-size:13px;color:#77766E;"><strong>Participants (${participants.length}):</strong> ${escapeHtml(participants.slice(0, 15).join(', '))}${participants.length > 15 ? ` +${participants.length - 15} more` : ''}</div>`
+      : '';
+
+  const html = wrapWarmMinimalHtml(
+    heading,
+    `<p style="margin:0 0 10px 0;font-size:12px;font-weight:600;color:#75816B;">CAD • Computer Application Division</p>
+     <p style="margin:0 0 12px 0;">Hello ${escapeHtml(input.recipientName)},</p>
+     <p style="margin:0 0 14px 0;">${escapeHtml(leadSentence)}</p>
+     <div style="padding:14px;background:#EEE9DF;border:1px solid #E5DED2;border-radius:10px;">
+       ${prevHtml}
+       <p style="margin:0;font-size:14px;color:#292A26;"><strong>Date:</strong> ${escapeHtml(input.dateLabel)}</p>
+       <p style="margin:6px 0 0 0;font-size:14px;color:#292A26;"><strong>Time:</strong> ${escapeHtml(input.timeRangeLabel)} (${displayTimeZone})</p>
+       ${input.organizerName ? `<p style="margin:6px 0 0 0;font-size:13px;color:#77766E;"><strong>Organizer:</strong> ${escapeHtml(input.organizerName)}</p>` : ''}
+       ${locationHtml}
+     </div>
+     ${cancelHtml}
+     ${agendaHtml}
+     ${joinBtnHtml}
+     ${participantHtml}
+     <p style="margin:14px 0 0 0;font-size:12px;color:#77766E;">Open TaskFlow Mobile to inspect complete meeting details and updates.</p>`,
+  );
+
+  const textLines = [
+    `CAD • TaskFlow — ${heading}`,
+    '',
+    `Hello ${input.recipientName},`,
+    '',
+    leadSentence,
+    ...(input.variant === 'RESCHEDULED' &&
+    input.previousDateLabel &&
+    input.previousTimeRangeLabel
+      ? [`Previous Schedule: ${input.previousDateLabel} ${input.previousTimeRangeLabel} (${displayTimeZone})`]
+      : []),
+    `Date: ${input.dateLabel}`,
+    `Time: ${input.timeRangeLabel} (${displayTimeZone})`,
+    ...(input.organizerName ? [`Organizer: ${input.organizerName}`] : []),
+    ...(input.location ? [`Location: ${input.location}`] : []),
+    ...(input.externalUrl && input.variant !== 'CANCELLED' && input.variant !== 'PARTICIPANT_REMOVED'
+      ? [`Meeting URL: ${input.externalUrl}`]
+      : []),
+    ...(input.variant === 'CANCELLED' && input.cancellationReason
+      ? [`Reason: ${input.cancellationReason}`]
+      : []),
+    ...(input.description ? ['', 'Agenda:', input.description] : []),
+    ...(participants.length > 0 && input.variant !== 'PARTICIPANT_REMOVED'
+      ? ['', `Participants (${participants.length}): ${participants.join(', ')}`]
+      : []),
+    '',
+    'Open TaskFlow Mobile to view meeting details.',
+  ];
+
+  return {
+    subject: heading,
+    html,
+    text: textLines.join('\n'),
+  };
+}

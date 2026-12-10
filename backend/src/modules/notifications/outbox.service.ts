@@ -4,6 +4,9 @@ import { NotificationType, OutboxChannel, Prisma } from '@prisma/client';
 export interface EnqueueNotificationInput {
   userId: string;
   taskId?: string;
+  teamId?: string;
+  assignmentGroupId?: string;
+  meetingId?: string;
   type: NotificationType;
   title: string;
   body: string;
@@ -11,9 +14,10 @@ export interface EnqueueNotificationInput {
   taskTitle?: string;
   teamLeadName?: string;
   teamMembers?: string[];
-  targetScreen?: 'TaskDetails' | 'SubmissionReview';
+  targetScreen?: 'TaskDetails' | 'SubmissionReview' | 'MeetingDetails';
   sendEmail?: boolean;
   isDeadlineEvent?: boolean;
+  meetingEmailPayload?: Record<string, unknown>;
 }
 
 const EMAIL_ELIGIBLE_TYPES = new Set<NotificationType>([
@@ -25,6 +29,12 @@ const EMAIL_ELIGIBLE_TYPES = new Set<NotificationType>([
   'WORK_RESUBMITTED',
   'DEADLINE_APPROACHING',
   'DEADLINE_MISSED',
+  'MEETING_SCHEDULED',
+  'MEETING_RESCHEDULED',
+  'MEETING_CANCELLED',
+  'MEETING_REMINDER',
+  'MEETING_INVITATION_UPDATED',
+  'MEETING_PARTICIPANT_REMOVED',
 ]);
 
 export async function enqueueNotification(
@@ -35,6 +45,7 @@ export async function enqueueNotification(
     where: { id: input.userId },
     select: {
       id: true,
+      fullName: true,
       email: true,
       isActive: true,
       notificationPref: {
@@ -56,11 +67,19 @@ export async function enqueueNotification(
     data: {
       userId: input.userId,
       taskId: input.taskId ?? null,
+      teamId: input.teamId ?? null,
+      assignmentGroupId: input.assignmentGroupId ?? null,
+      meetingId: input.meetingId ?? null,
       type: input.type,
       title: input.title,
       body: input.body,
       metadata: {
         ...(input.taskId ? { taskId: input.taskId } : {}),
+        ...(input.teamId ? { teamId: input.teamId } : {}),
+        ...(input.assignmentGroupId
+          ? { assignmentGroupId: input.assignmentGroupId }
+          : {}),
+        ...(input.meetingId ? { meetingId: input.meetingId } : {}),
         ...(input.targetScreen ? { targetScreen: input.targetScreen } : {}),
       },
     },
@@ -91,6 +110,7 @@ export async function enqueueNotification(
         .digest('hex'),
       userId: input.userId,
       taskId: input.taskId ?? null,
+      meetingId: input.meetingId ?? null,
       notificationId: notification.id,
       channel: OutboxChannel.FCM,
       eventType: input.type,
@@ -100,7 +120,13 @@ export async function enqueueNotification(
         body: input.body,
         data: {
           type: input.type,
+          eventType: input.type,
           ...(input.taskId ? { taskId: input.taskId } : {}),
+          ...(input.teamId ? { teamId: input.teamId } : {}),
+          ...(input.assignmentGroupId
+            ? { assignmentGroupId: input.assignmentGroupId }
+            : {}),
+          ...(input.meetingId ? { meetingId: input.meetingId } : {}),
           ...(input.targetScreen ? { targetScreen: input.targetScreen } : {}),
         },
       },
@@ -119,20 +145,28 @@ export async function enqueueNotification(
         .digest('hex'),
       userId: input.userId,
       taskId: input.taskId ?? null,
+      meetingId: input.meetingId ?? null,
       notificationId: notification.id,
       channel: OutboxChannel.RESEND,
       eventType: input.type,
       status: 'PENDING',
-      payload: {
-        to: user.email,
-        title: input.title,
-        body: input.body,
-        ...(input.taskTitle ? { taskTitle: input.taskTitle } : {}),
-        ...(input.teamLeadName ? { teamLeadName: input.teamLeadName } : {}),
-        ...(input.teamMembers && input.teamMembers.length > 0
-          ? { teamMembers: input.teamMembers }
-          : {}),
-      },
+      payload: input.meetingEmailPayload
+        ? {
+            ...input.meetingEmailPayload,
+            to: user.email,
+            recipientName: user.fullName,
+            templateType: 'MEETING_EMAIL',
+          }
+        : {
+            to: user.email,
+            title: input.title,
+            body: input.body,
+            ...(input.taskTitle ? { taskTitle: input.taskTitle } : {}),
+            ...(input.teamLeadName ? { teamLeadName: input.teamLeadName } : {}),
+            ...(input.teamMembers && input.teamMembers.length > 0
+              ? { teamMembers: input.teamMembers }
+              : {}),
+          },
     });
   }
 
