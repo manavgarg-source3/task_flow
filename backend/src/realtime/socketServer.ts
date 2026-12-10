@@ -31,6 +31,16 @@ import {
   registerChatRealtimeTransport,
 } from './chatEvents';
 import {
+  registerTeamRealtimeTransport,
+  TeamRealtimeEventName,
+  TeamRealtimeEventPayload,
+} from './teamEvents';
+import {
+  MeetingRealtimeEventName,
+  MeetingRealtimeEventPayload,
+  registerMeetingRealtimeTransport,
+} from './meetingEvents';
+import {
   ChatPresenceSnapshot,
   ChatPresenceTracker,
   ChatTypingTransition,
@@ -141,6 +151,8 @@ export function createSocketServer(
       connectionStatus: snapshot.connectionStatus,
       lastSeenAt: snapshot.lastSeenAt,
       statusUpdatedAt: snapshot.statusUpdatedAt,
+      sessionStartedAt: snapshot.sessionStartedAt,
+      lastHeartbeatAt: snapshot.lastHeartbeatAt,
       activeBreak: snapshot.activeBreak,
     });
 
@@ -167,6 +179,35 @@ export function createSocketServer(
       for (const remoteSocket of sockets) {
         remoteSocket.emit('auth:session_revoked', { reason });
         remoteSocket.disconnect(true);
+      }
+    },
+  });
+
+  registerTeamRealtimeTransport({
+    emitTeamEvent(
+      eventName: TeamRealtimeEventName,
+      payload: TeamRealtimeEventPayload,
+    ) {
+      io.to(getOrgAdminsRoom(payload.organizationId)).emit(eventName, payload);
+      if (payload.affectedEmployeeIds && payload.affectedEmployeeIds.length > 0) {
+        const rooms = Array.from(new Set(payload.affectedEmployeeIds)).map(getUserRoom);
+        io.to(rooms).emit(eventName, payload);
+      }
+    },
+  });
+
+  registerMeetingRealtimeTransport({
+    emitMeetingEvent(
+      eventName: MeetingRealtimeEventName,
+      payload: MeetingRealtimeEventPayload,
+    ) {
+      io.to(getOrgAdminsRoom(payload.organizationId)).emit(eventName, payload);
+      const targetUserIds = new Set<string>([
+        ...payload.participantUserIds,
+        ...(payload.previousParticipantUserIds ?? []),
+      ]);
+      if (targetUserIds.size > 0) {
+        io.to(Array.from(targetUserIds).map(getUserRoom)).emit(eventName, payload);
       }
     },
   });
@@ -651,6 +692,8 @@ export function createSocketServer(
       chatPresenceTracker.clearAllTypingTimers();
       registerAvailabilityRealtimeTransport(null);
       registerChatRealtimeTransport(null);
+      registerTeamRealtimeTransport(null);
+      registerMeetingRealtimeTransport(null);
       await new Promise<void>(resolve => {
         io.close(() => resolve());
       });

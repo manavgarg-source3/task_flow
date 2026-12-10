@@ -473,6 +473,130 @@ export async function syncTaskConversationParticipantsInTx(
   return conversation.id;
 }
 
+/**
+ * Ensures canonical TASK conversation exists for an Individual-mode assignment batch
+ * and syncs active participants strictly from the immutable snapshot rows (never current Team roster).
+ */
+export async function syncBatchConversationParticipantsInTx(
+  tx: Prisma.TransactionClient,
+  assignmentGroupId: string,
+  options: { deactivateUserIds?: string[]; reactivateUserIds?: string[] } = {},
+) {
+  const group = await tx.taskAssignmentGroup.findUnique({
+    where: { id: assignmentGroupId },
+    select: {
+      id: true,
+      organizationId: true,
+      createdById: true,
+      snapshots: {
+        where: { isActiveParticipant: true },
+        select: { employeeId: true },
+      },
+    },
+  });
+
+  if (!group) {
+    return null;
+  }
+
+  await tx.$executeRaw`
+    INSERT INTO "Conversation" (
+      "id",
+      "organizationId",
+      "type",
+      "taskId",
+      "assignmentGroupId",
+      "directPairKey",
+      "createdById",
+      "createdAt",
+      "updatedAt"
+    )
+    VALUES (
+      ${crypto.randomUUID()}::uuid,
+      ${group.organizationId}::uuid,
+      'TASK'::"ConversationType",
+      NULL,
+      ${group.id}::uuid,
+      NULL,
+      ${group.createdById}::uuid,
+      NOW(),
+      NOW()
+    )
+    ON CONFLICT ("assignmentGroupId") DO NOTHING
+  `;
+
+  const conversation = await tx.conversation.findUniqueOrThrow({
+    where: { assignmentGroupId: group.id },
+    select: {
+      id: true,
+      participants: {
+        where: { isActive: false },
+        select: { userId: true },
+      },
+    },
+  });
+
+  const deactivateSet = new Set(options.deactivateUserIds ?? []);
+  const reactivateSet = new Set(options.reactivateUserIds ?? []);
+  deactivateSet.delete(group.createdById);
+
+  const previouslyRevokedSet = new Set(
+    conversation.participants
+      .map(p => p.userId)
+      .filter(userId => userId !== group.createdById && !reactivateSet.has(userId)),
+  );
+
+  const activeUserIds = Array.from(
+    new Set([
+      group.createdById,
+      ...Array.from(reactivateSet),
+      ...group.snapshots
+        .map(s => s.employeeId)
+        .filter(
+          empId => !deactivateSet.has(empId) && !previouslyRevokedSet.has(empId),
+        ),
+    ]),
+  );
+
+  if (deactivateSet.size > 0) {
+    await tx.conversationParticipant.updateMany({
+      where: {
+        conversationId: conversation.id,
+        userId: { in: Array.from(deactivateSet) },
+        isActive: true,
+      },
+      data: { isActive: false },
+    });
+  }
+
+  for (const userId of activeUserIds) {
+    await tx.$executeRaw`
+      INSERT INTO "ConversationParticipant" (
+        "id",
+        "conversationId",
+        "userId",
+        "joinedAt",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      )
+      VALUES (
+        ${crypto.randomUUID()}::uuid,
+        ${conversation.id}::uuid,
+        ${userId}::uuid,
+        NOW(),
+        true,
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT ("conversationId", "userId")
+      DO UPDATE SET "isActive" = true, "updatedAt" = NOW()
+    `;
+  }
+
+  return conversation.id;
+}
+
 async function formatConversationDto(
   conversationId: string,
   viewerUserId: string,
@@ -504,7 +628,30 @@ async function formatConversationDto(
           status: true,
           priority: true,
           submissionDeadline: true,
+          executionMode: true,
+          sourceTeamId: true,
+          sourceTeamName: true,
+          assignmentGroupId: true,
           assignee: { select: SAFE_PARTICIPANT_SELECT },
+        },
+      },
+      assignmentGroup: {
+        select: {
+          id: true,
+          title: true,
+          executionMode: true,
+          sourceTeamId: true,
+          sourceTeamName: true,
+          priority: true,
+          submissionDeadline: true,
+          cancelledAt: true,
+          taskLead: { select: SAFE_PARTICIPANT_SELECT },
+          _count: {
+            select: {
+              snapshots: { where: { isActiveParticipant: true } },
+              tasks: true,
+            },
+          },
         },
       },
     },
@@ -554,6 +701,7 @@ async function formatConversationDto(
     id: conv.id,
     type: conv.type,
     taskId: conv.taskId,
+    assignmentGroupId: conv.assignmentGroupId,
     lastMessageAt: conv.lastMessageAt ? conv.lastMessageAt.toISOString() : null,
     lastReadAt: viewerMembership?.lastReadAt
       ? viewerMembership.lastReadAt.toISOString()
@@ -572,9 +720,32 @@ async function formatConversationDto(
           status: conv.task.status,
           priority: conv.task.priority,
           submissionDeadline: conv.task.submissionDeadline.toISOString(),
+          executionMode: conv.task.executionMode,
+          sourceTeamId: conv.task.sourceTeamId,
+          sourceTeamName: conv.task.sourceTeamName,
+          assignmentGroupId: conv.task.assignmentGroupId,
           assignee: conv.task.assignee
             ? mapSafeParticipant(conv.task.assignee)
             : null,
+        }
+      : null,
+    assignmentGroup: conv.assignmentGroup
+      ? {
+          id: conv.assignmentGroup.id,
+          title: conv.assignmentGroup.title,
+          executionMode: conv.assignmentGroup.executionMode,
+          sourceTeamId: conv.assignmentGroup.sourceTeamId,
+          sourceTeamName: conv.assignmentGroup.sourceTeamName,
+          priority: conv.assignmentGroup.priority,
+          submissionDeadline: conv.assignmentGroup.submissionDeadline.toISOString(),
+          cancelledAt: conv.assignmentGroup.cancelledAt
+            ? conv.assignmentGroup.cancelledAt.toISOString()
+            : null,
+          taskLead: conv.assignmentGroup.taskLead
+            ? mapSafeParticipant(conv.assignmentGroup.taskLead)
+            : null,
+          participantCount: conv.assignmentGroup._count.snapshots,
+          tasksCount: conv.assignmentGroup._count.tasks,
         }
       : null,
     lastMessage: latestMessage
@@ -829,6 +1000,77 @@ export async function getOrCreateTaskConversation(
   };
 }
 
+export async function getOrCreateBatchConversation(
+  auth: AuthContext,
+  assignmentGroupId: string,
+) {
+  const group = await prisma.taskAssignmentGroup.findUnique({
+    where: { id: assignmentGroupId },
+    select: {
+      id: true,
+      organizationId: true,
+      snapshots: {
+        where: { employeeId: auth.userId, isActiveParticipant: true },
+        select: { id: true },
+      },
+      conversation: {
+        select: {
+          id: true,
+          participants: {
+            where: { userId: auth.userId },
+            select: { isActive: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!group || group.organizationId !== auth.organizationId) {
+    throw new AppError(404, 'NOT_FOUND', 'Assignment batch not found');
+  }
+
+  if (auth.role === 'EMPLOYEE') {
+    const existingMembership = group.conversation?.participants[0];
+    if (existingMembership && !existingMembership.isActive) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'You no longer have access to this team task discussion',
+      );
+    }
+    if (group.snapshots.length === 0) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'You do not have permission to access this team task discussion',
+      );
+    }
+  }
+
+  const existed = Boolean(group.conversation);
+  const conversationId = await prisma.$transaction(async tx => {
+    const convId = await syncBatchConversationParticipantsInTx(tx, group.id);
+    if (!convId) {
+      throw new AppError(404, 'NOT_FOUND', 'Assignment batch not found');
+    }
+    if (auth.role === 'ADMIN') {
+      await tx.$executeRaw`
+        INSERT INTO "ConversationParticipant" (
+          "id", "conversationId", "userId", "joinedAt", "isActive", "createdAt", "updatedAt"
+        )
+        VALUES (${crypto.randomUUID()}::uuid, ${convId}::uuid, ${auth.userId}::uuid, NOW(), true, NOW(), NOW())
+        ON CONFLICT ("conversationId", "userId") DO UPDATE SET "isActive" = true, "updatedAt" = NOW()
+      `;
+    }
+    return convId;
+  });
+
+  return {
+    created: !existed,
+    conversation: await formatConversationDto(conversationId, auth.userId),
+  };
+}
+
 async function authorizeConversationAccess(
   conversationId: string,
   auth: AuthContext,
@@ -839,6 +1081,7 @@ async function authorizeConversationAccess(
       id: true,
       type: true,
       taskId: true,
+      assignmentGroupId: true,
       organizationId: true,
       participants: {
         where: { userId: auth.userId },
@@ -850,6 +1093,14 @@ async function authorizeConversationAccess(
           assignments: {
             where: { isActive: true },
             select: { employeeId: true },
+          },
+        },
+      },
+      assignmentGroup: {
+        select: {
+          snapshots: {
+            where: { employeeId: auth.userId, isActiveParticipant: true },
+            select: { id: true },
           },
         },
       },
@@ -888,9 +1139,11 @@ async function authorizeConversationAccess(
   }
 
   const stillAssigned =
-    conv.task !== null &&
-    (conv.task.assigneeId === auth.userId ||
-      conv.task.assignments.some(a => a.employeeId === auth.userId));
+    (conv.task !== null &&
+      (conv.task.assigneeId === auth.userId ||
+        conv.task.assignments.some(a => a.employeeId === auth.userId))) ||
+    (conv.assignmentGroup !== null &&
+      conv.assignmentGroup.snapshots.length > 0);
 
   if (!membership || !membership.isActive || !stillAssigned) {
     throw new AppError(
@@ -1052,6 +1305,14 @@ export async function listUserConversations(
         {
           task: {
             title: { contains: query.search, mode: 'insensitive' },
+          },
+        },
+        {
+          assignmentGroup: {
+            OR: [
+              { title: { contains: query.search, mode: 'insensitive' } },
+              { sourceTeamName: { contains: query.search, mode: 'insensitive' } },
+            ],
           },
         },
       ],
@@ -1440,7 +1701,9 @@ export async function sendConversationMessage(
         id: true,
         type: true,
         taskId: true,
-        task: { select: { title: true } },
+        assignmentGroupId: true,
+        task: { select: { title: true, sourceTeamName: true } },
+        assignmentGroup: { select: { title: true, sourceTeamName: true } },
       },
     });
 
@@ -1518,7 +1781,9 @@ export async function sendConversationMessage(
 
         const title =
           conv.type === 'TASK'
-            ? conv.task?.title ?? 'Task Discussion'
+            ? conv.task?.title ??
+              conv.assignmentGroup?.title ??
+              'Task Discussion'
             : senderDisplayName;
         const body = isReplyToRecipient
           ? conv.type === 'TASK'
@@ -1551,6 +1816,9 @@ export async function sendConversationMessage(
               messageId: msg.id,
               conversationType: conv.type,
               ...(conv.taskId ? { taskId: conv.taskId } : {}),
+              ...(conv.assignmentGroupId
+                ? { assignmentGroupId: conv.assignmentGroupId }
+                : {}),
               ...(input.replyToMessageId
                 ? { replyToMessageId: input.replyToMessageId }
                 : {}),
@@ -2259,7 +2527,8 @@ export interface PersistedTaskSystemEvent {
 export async function createTaskSystemMessageInTx(
   tx: Prisma.TransactionClient,
   input: {
-    taskId: string;
+    taskId?: string;
+    assignmentGroupId?: string;
     dedupKey: string;
     content: string;
     metadata: SystemTaskEventMetadata;
@@ -2267,14 +2536,17 @@ export async function createTaskSystemMessageInTx(
     reactivateUserIds?: string[];
   },
 ): Promise<PersistedTaskSystemEvent | null> {
-  const conversationId = await syncTaskConversationParticipantsInTx(
-    tx,
-    input.taskId,
-    {
-      deactivateUserIds: input.deactivateUserIds,
-      reactivateUserIds: input.reactivateUserIds,
-    },
-  );
+  const conversationId = input.taskId
+    ? await syncTaskConversationParticipantsInTx(tx, input.taskId, {
+        deactivateUserIds: input.deactivateUserIds,
+        reactivateUserIds: input.reactivateUserIds,
+      })
+    : input.assignmentGroupId
+      ? await syncBatchConversationParticipantsInTx(tx, input.assignmentGroupId, {
+          deactivateUserIds: input.deactivateUserIds,
+          reactivateUserIds: input.reactivateUserIds,
+        })
+      : null;
   if (!conversationId) {
     return null;
   }

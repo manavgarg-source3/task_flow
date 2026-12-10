@@ -18,6 +18,7 @@ import {
   createTaskSchema,
   editTaskSchema,
   employeeListTasksQuerySchema,
+  listAssignmentGroupsQuerySchema,
   manageAssignmentsSchema,
   progressUpdateSchema,
   reassignTaskSchema,
@@ -25,6 +26,13 @@ import {
   submissionListQuerySchema,
   submitWorkSchema,
 } from './tasks.schema';
+import {
+  cancelAssignmentGroup,
+  getAdminAssignmentGroupDetails,
+  getEmployeeAssignmentGroupDetails,
+  listAdminAssignmentGroups,
+  removeAssignmentGroupParticipant,
+} from './assignmentGroups.service';
 import {
   approveTaskSubmission,
   cancelAdminTask,
@@ -105,8 +113,97 @@ export function createTasksRouter(env: AppEnv): Router {
     validateBody(createTaskSchema),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const task = await createAdminTask(req.body, req.auth!.userId, env);
-        sendSuccess(res, { task }, 201);
+        const result = await createAdminTask(req.body, req.auth!.userId, env);
+        const maybeGroup = (result as { assignmentGroup?: unknown; createdTaskIds?: string[] }).assignmentGroup;
+        const maybeTaskIds = (result as { createdTaskIds?: string[] }).createdTaskIds;
+        sendSuccess(
+          res,
+          {
+            task: result,
+            ...(maybeGroup ? { assignmentGroup: maybeGroup } : {}),
+            ...(maybeTaskIds ? { createdTaskIds: maybeTaskIds } : {}),
+          },
+          201,
+        );
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Assignment Groups / Team Task Batches
+  router.get(
+    '/admin/assignment-groups',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = listAssignmentGroupsQuerySchema.safeParse(req.query);
+        if (!parsed.success) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid query parameters');
+        }
+        const result = await listAdminAssignmentGroups(parsed.data, req.auth!.userId);
+        sendSuccess(res, { assignmentGroups: result.items }, 200, result.meta);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/admin/assignment-groups/:groupId',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = z.object({ groupId: z.string().uuid() }).safeParse(req.params);
+        if (!parsed.success) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid assignment group ID');
+        }
+        const result = await getAdminAssignmentGroupDetails(
+          parsed.data.groupId,
+          req.auth!.userId,
+        );
+        sendSuccess(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/admin/assignment-groups/:groupId/cancel',
+    validateBody(cancelTaskSchema),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = z.object({ groupId: z.string().uuid() }).safeParse(req.params);
+        if (!parsed.success) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid assignment group ID');
+        }
+        const result = await cancelAssignmentGroup(
+          parsed.data.groupId,
+          req.body.reason,
+          req.auth!.userId,
+        );
+        sendSuccess(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.delete(
+    '/admin/assignment-groups/:groupId/participants/:employeeId',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = z
+          .object({ groupId: z.string().uuid(), employeeId: z.string().uuid() })
+          .safeParse(req.params);
+        if (!parsed.success) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid assignment group or employee ID');
+        }
+        const result = await removeAssignmentGroupParticipant(
+          parsed.data.groupId,
+          parsed.data.employeeId,
+          req.auth!.userId,
+        );
+        sendSuccess(res, result);
       } catch (err) {
         next(err);
       }
@@ -369,6 +466,25 @@ export function createTasksRouter(env: AppEnv): Router {
           parsed.data,
         );
         sendSuccess(res, { submissions: result.items }, 200, result.meta);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/employee/assignment-groups/:groupId',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = z.object({ groupId: z.string().uuid() }).safeParse(req.params);
+        if (!parsed.success) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid assignment group ID');
+        }
+        const result = await getEmployeeAssignmentGroupDetails(
+          parsed.data.groupId,
+          req.auth!.userId,
+        );
+        sendSuccess(res, result);
       } catch (err) {
         next(err);
       }

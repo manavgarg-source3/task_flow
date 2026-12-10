@@ -24,6 +24,6 @@ export function getTestEnv(): AppEnv {
 
 export async function resetTestDatabase(): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE "RefreshToken", "DeviceToken", "PasswordResetToken", "NotificationPreference", "Notification", "NotificationOutbox", "MonthlyReportDelivery", "BuzzerCall", "MessageReaction", "MessageReceipt", "MessageEditHistory", "Message", "ConversationParticipant", "Conversation", "ChatPresence", "EmployeeAvailabilityEvent", "EmployeeAvailability", "EmployeeBreakSession", "PersonalTaskReminder", "PersonalTaskOccurrence", "PersonalTaskRecurrence", "PersonalTaskActivity", "PersonalTask", "PersonalTaskCategory", "TaskActivity", "TaskLink", "TaskSubmission", "Task", "User" RESTART IDENTITY CASCADE;',
+    'TRUNCATE TABLE "RefreshToken", "DeviceToken", "PasswordResetToken", "NotificationPreference", "Notification", "NotificationOutbox", "MonthlyReportDelivery", "BuzzerCall", "MeetingReminder", "MeetingParticipant", "Meeting", "MessageReaction", "MessageReceipt", "MessageEditHistory", "Message", "ConversationParticipant", "Conversation", "ChatPresence", "EmployeeAvailabilityEvent", "EmployeeAvailability", "EmployeePresenceSession", "EmployeeBreakSession", "PersonalTaskReminder", "PersonalTaskOccurrence", "PersonalTaskRecurrence", "PersonalTaskActivity", "PersonalTask", "PersonalTaskCategory", "TeamMembershipSnapshot", "TaskActivity", "TaskLink", "TaskSubmission", "TaskAssignment", "Task", "TaskAssignmentGroup", "TeamMembershipEvent", "TeamMembership", "Team", "User" RESTART IDENTITY CASCADE;',
   );
 }

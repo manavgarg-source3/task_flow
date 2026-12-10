@@ -167,6 +167,10 @@ export const taskIdParamSchema = z.object({
   taskId: z.string().uuid('Invalid task ID'),
 });
 
+export const assignmentGroupIdParamSchema = z.object({
+  groupId: z.string().uuid('Invalid assignment group ID'),
+});
+
 export type CreateDirectConversationInput = z.infer<
   typeof createDirectConversationSchema
 >;

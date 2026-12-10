@@ -10,8 +10,18 @@ export const createTaskSchema = z
     title: z.string().trim().min(2, 'Task title is required').max(200),
     description: z.string().trim().min(2, 'Description is required').max(5000),
     instructions: z.string().trim().max(5000).optional(),
+    targetType: z
+      .enum(['INDIVIDUAL_EMPLOYEE', 'MULTIPLE_EMPLOYEES', 'ENTIRE_TEAM'])
+      .optional(),
+    executionMode: z.enum(['SINGLE', 'COLLABORATIVE', 'INDIVIDUAL']).optional(),
+    teamId: z.string().uuid('Valid teamId is required').optional(),
     assigneeId: z.string().uuid('Valid assigneeId is required').optional(),
-    assigneeIds: z.array(z.string().uuid('Valid employee ID is required')).min(1).max(50).optional(),
+    assigneeIds: z
+      .array(z.string().uuid('Valid employee ID is required'))
+      .min(1)
+      .max(100)
+      .optional(),
+    taskLeadId: z.string().uuid('Valid taskLeadId is required').nullable().optional(),
     teamLeadId: z.string().uuid('Valid teamLeadId is required').nullable().optional(),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).default('MEDIUM'),
     startDate: z.string().datetime({ offset: true, message: 'Valid ISO startDate is required' }),
@@ -22,8 +32,32 @@ export const createTaskSchema = z
     clientRequestId: z.string().trim().min(4).max(64).optional(),
   })
   .refine(
-    data => Boolean(data.assigneeId) || (Array.isArray(data.assigneeIds) && data.assigneeIds.length > 0),
-    { message: 'At least one assignee is required', path: ['assigneeIds'] },
+    data =>
+      data.targetType === 'ENTIRE_TEAM'
+        ? Boolean(data.teamId)
+        : Boolean(data.teamId) ||
+          Boolean(data.assigneeId) ||
+          (Array.isArray(data.assigneeIds) && data.assigneeIds.length > 0),
+    {
+      message: 'Select a valid team or at least one assignee',
+      path: ['assigneeIds'],
+    },
+  )
+  .refine(
+    data => {
+      if (data.targetType === 'ENTIRE_TEAM' || data.teamId) {
+        return (
+          data.executionMode === 'COLLABORATIVE' ||
+          data.executionMode === 'INDIVIDUAL'
+        );
+      }
+      return true;
+    },
+    {
+      message:
+        'Execution mode (COLLABORATIVE or INDIVIDUAL) is required when assigning a team',
+      path: ['executionMode'],
+    },
   )
   .refine(
     data => {
@@ -34,11 +68,18 @@ export const createTaskSchema = z
   )
   .refine(
     data => {
-      if (!data.teamLeadId) return true;
+      const lead = data.taskLeadId ?? data.teamLeadId;
+      if (!lead) return true;
+      if (data.targetType === 'ENTIRE_TEAM' || data.teamId) {
+        return true; // Validated server-side against active team membership snapshot
+      }
       const list = data.assigneeIds ?? (data.assigneeId ? [data.assigneeId] : []);
-      return list.includes(data.teamLeadId);
+      return list.includes(lead);
     },
-    { message: 'Team lead must be one of the assigned employees', path: ['teamLeadId'] },
+    {
+      message: 'Task Lead must be one of the assigned employees',
+      path: ['taskLeadId'],
+    },
   );
 
 export const manageAssignmentsSchema = z.object({
@@ -149,6 +190,13 @@ export const submissionListQuerySchema = z.object({
   decision: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const listAssignmentGroupsQuerySchema = z.object({
+  teamId: z.string().uuid().optional(),
+  executionMode: z.enum(['COLLABORATIVE', 'INDIVIDUAL']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;

@@ -47,6 +47,19 @@ enum ActivityType {
   BUZZER_SENT
   BUZZER_ACKNOWLEDGED
   BUZZER_CANCELLED
+  TEAM_CREATED
+  TEAM_UPDATED
+  TEAM_DEACTIVATED
+  TEAM_REACTIVATED
+  TEAM_MEMBER_ADDED
+  TEAM_MEMBER_REMOVED
+  TEAM_LEAD_APPOINTED
+  TEAM_LEAD_CHANGED
+  TEAM_LEAD_CLEARED
+  PRIMARY_TEAM_CHANGED
+  TEAM_TASK_BATCH_CREATED
+  TEAM_TASK_BATCH_CANCELLED
+  TASK_PARTICIPANT_REMOVED
 }
 
 enum NotificationType {
@@ -70,6 +83,20 @@ enum NotificationType {
   CHAT_DIRECT_MESSAGE
   CHAT_TASK_MESSAGE
   CHAT_MESSAGE_REPLY
+  TEAM_MEMBER_ADDED
+  TEAM_MEMBER_REMOVED
+  TEAM_LEAD_APPOINTED
+  TEAM_LEAD_CHANGED
+  TEAM_STATUS_CHANGED
+  INDIVIDUAL_TASK_ASSIGNED
+  COLLABORATIVE_TASK_ASSIGNED
+  TASK_BATCH_CANCELLED
+  MEETING_SCHEDULED
+  MEETING_RESCHEDULED
+  MEETING_CANCELLED
+  MEETING_REMINDER
+  MEETING_INVITATION_UPDATED
+  MEETING_PARTICIPANT_REMOVED
 }
 
 enum BuzzerStatus {
@@ -219,6 +246,20 @@ enum AvailabilityStatus {
 enum ConnectionPresenceStatus {
   ONLINE
   OFFLINE
+  CONNECTION_LOST
+}
+
+enum PresenceSessionStatus {
+  ONLINE
+  CONNECTION_LOST
+  ENDED
+}
+
+enum PresenceEndReason {
+  EXPLICIT_OFFLINE
+  STALE_EXPIRED
+  ACCOUNT_DEACTIVATED
+  ADMIN_REVOKED
 }
 
 enum BreakType {
@@ -238,6 +279,10 @@ enum AvailabilityEventType {
   MARKED_AVAILABLE
   BREAK_STARTED
   BREAK_ENDED
+  WENT_ONLINE
+  WENT_OFFLINE
+  CONNECTION_LOST
+  SESSION_EXPIRED
 }
 
 model User {
@@ -282,6 +327,7 @@ model User {
   personalReminders     PersonalTaskReminder[]   @relation("PersonalReminderOwner")
   monthlyReportDeliveries MonthlyReportDelivery[]
   availability            EmployeeAvailability?
+  presenceSessions        EmployeePresenceSession[]
   breakSessions           EmployeeBreakSession[]
   availabilityEvents      EmployeeAvailabilityEvent[]
   createdConversations    Conversation[]            @relation("ConversationCreator")
@@ -292,6 +338,25 @@ model User {
   messageReceipts         MessageReceipt[]          @relation("MessageRecipient")
   messageReactions        MessageReaction[]
   chatPresence            ChatPresence?
+  createdTeams            Team[]                    @relation("TeamCreator")
+  ledTeams                Team[]                    @relation("TeamLead")
+  deactivatedTeams        Team[]                    @relation("TeamDeactivator")
+  teamMemberships         TeamMembership[]          @relation("TeamMemberEmployee")
+  addedTeamMemberships    TeamMembership[]          @relation("TeamMembershipAddedBy")
+  removedTeamMemberships  TeamMembership[]          @relation("TeamMembershipRemovedBy")
+  teamMembershipSubjectEvents TeamMembershipEvent[] @relation("TeamEventSubjectEmployee")
+  teamMembershipActorEvents   TeamMembershipEvent[] @relation("TeamEventActor")
+  createdAssignmentGroups     TaskAssignmentGroup[] @relation("AssignmentGroupCreator")
+  ledAssignmentGroups         TaskAssignmentGroup[] @relation("AssignmentGroupTaskLead")
+  teamMembershipSnapshots     TeamMembershipSnapshot[] @relation("SnapshotEmployee")
+  createdSnapshots            TeamMembershipSnapshot[] @relation("SnapshotCreator")
+  removedFromTaskSnapshots    TeamMembershipSnapshot[] @relation("SnapshotRemover")
+  createdMeetings             Meeting[]                @relation("MeetingCreator")
+  cancelledMeetings           Meeting[]                @relation("MeetingCanceller")
+  completedMeetings           Meeting[]                @relation("MeetingCompleter")
+  meetingParticipations       MeetingParticipant[]     @relation("MeetingParticipantEmployee")
+  addedMeetingParticipants    MeetingParticipant[]     @relation("MeetingParticipantAddedBy")
+  meetingReminders            MeetingReminder[]        @relation("MeetingReminderRecipient")
 
   @@index([role, isActive])
   @@index([organizationId, role, isActive])
@@ -320,26 +385,35 @@ model Task {
   reminderSentAt     DateTime?    @db.Timestamptz(6)
   overdueAlertSentAt DateTime?    @db.Timestamptz(6)
 
-  assigneeId         String       @db.Uuid
-  createdById        String       @db.Uuid
-  createdAt          DateTime     @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime     @updatedAt @db.Timestamptz(6)
+  assigneeId         String            @db.Uuid
+  createdById        String            @db.Uuid
+  assignmentGroupId  String?           @db.Uuid
+  executionMode      TaskExecutionMode @default(SINGLE)
+  sourceTeamId       String?           @db.Uuid
+  sourceTeamName     String?           @db.VarChar(120)
+  createdAt          DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(6)
 
-  assignee       User                 @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  createdBy      User                 @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  referenceLinks TaskLink[]           @relation("TaskReferenceLinks")
-  assignments    TaskAssignment[]
-  submissions    TaskSubmission[]
-  activities     TaskActivity[]
-  notifications  Notification[]
-  outboxEvents   NotificationOutbox[]
-  conversation   Conversation?
+  assignee        User                     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdBy       User                     @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignmentGroup TaskAssignmentGroup?     @relation(fields: [assignmentGroupId], references: [id], onDelete: SetNull)
+  sourceTeam      Team?                    @relation(fields: [sourceTeamId], references: [id], onDelete: SetNull)
+  snapshots       TeamMembershipSnapshot[]
+  referenceLinks  TaskLink[]               @relation("TaskReferenceLinks")
+  assignments     TaskAssignment[]
+  submissions     TaskSubmission[]
+  activities      TaskActivity[]
+  notifications   Notification[]
+  outboxEvents    NotificationOutbox[]
+  conversation    Conversation?
 
   @@index([assigneeId, status])
   @@index([status, submissionDeadline])
   @@index([submissionDeadline])
   @@index([createdById])
   @@index([priority])
+  @@index([assignmentGroupId])
+  @@index([sourceTeamId, executionMode])
 }
 
 model TaskAssignment {
@@ -413,41 +487,56 @@ model TaskLink {
 }
 
 model TaskActivity {
-  id           String       @id @default(uuid()) @db.Uuid
-  taskId       String?      @db.Uuid
-  targetUserId String?      @db.Uuid
-  actorId      String       @db.Uuid
-  type         ActivityType
-  summary      String       @db.VarChar(300)
-  metadata     Json?        @db.JsonB
-  createdAt    DateTime     @default(now()) @db.Timestamptz(6)
+  id                String       @id @default(uuid()) @db.Uuid
+  taskId            String?      @db.Uuid
+  teamId            String?      @db.Uuid
+  assignmentGroupId String?      @db.Uuid
+  targetUserId      String?      @db.Uuid
+  actorId           String       @db.Uuid
+  type              ActivityType
+  summary           String       @db.VarChar(300)
+  metadata          Json?        @db.JsonB
+  createdAt         DateTime     @default(now()) @db.Timestamptz(6)
 
-  task       Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  targetUser User? @relation("ActivityTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
-  actor      User  @relation("ActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
+  task            Task?                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  team            Team?                @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  assignmentGroup TaskAssignmentGroup? @relation(fields: [assignmentGroupId], references: [id], onDelete: SetNull)
+  targetUser      User?                @relation("ActivityTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  actor           User                 @relation("ActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([taskId, createdAt(sort: Desc)])
+  @@index([teamId, createdAt(sort: Desc)])
+  @@index([assignmentGroupId, createdAt(sort: Desc)])
   @@index([targetUserId, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
 }
 
 model Notification {
-  id        String           @id @default(uuid()) @db.Uuid
-  userId    String           @db.Uuid
-  taskId    String?          @db.Uuid
-  type      NotificationType
-  title     String           @db.VarChar(160)
-  body      String           @db.VarChar(500)
-  isRead    Boolean          @default(false)
-  readAt    DateTime?        @db.Timestamptz(6)
-  metadata  Json?            @db.JsonB
-  createdAt DateTime         @default(now()) @db.Timestamptz(6)
+  id                String           @id @default(uuid()) @db.Uuid
+  userId            String           @db.Uuid
+  taskId            String?          @db.Uuid
+  teamId            String?          @db.Uuid
+  assignmentGroupId String?          @db.Uuid
+  meetingId         String?          @db.Uuid
+  type              NotificationType
+  title             String           @db.VarChar(160)
+  body              String           @db.VarChar(500)
+  isRead            Boolean          @default(false)
+  readAt            DateTime?        @db.Timestamptz(6)
+  metadata          Json?            @db.JsonB
+  createdAt         DateTime         @default(now()) @db.Timestamptz(6)
 
-  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  task Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task            Task?                @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  team            Team?                @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  assignmentGroup TaskAssignmentGroup? @relation(fields: [assignmentGroupId], references: [id], onDelete: SetNull)
+  meeting         Meeting?             @relation(fields: [meetingId], references: [id], onDelete: SetNull)
 
   @@index([userId, isRead, createdAt(sort: Desc)])
   @@index([userId, createdAt(sort: Desc)])
+  @@index([teamId])
+  @@index([assignmentGroupId])
+  @@index([meetingId])
 }
 
 model NotificationPreference {
@@ -554,6 +643,7 @@ model NotificationOutbox {
   monthlyReportDeliveryId String?          @db.Uuid
   conversationId          String?          @db.Uuid
   messageId               String?          @db.Uuid
+  meetingId               String?          @db.Uuid
   channel                 OutboxChannel
   eventType               NotificationType
   status                  OutboxStatus     @default(PENDING)
@@ -573,8 +663,10 @@ model NotificationOutbox {
   monthlyReportDelivery MonthlyReportDelivery? @relation(fields: [monthlyReportDeliveryId], references: [id], onDelete: SetNull)
   conversation          Conversation?          @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   message               Message?               @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  meeting               Meeting?               @relation(fields: [meetingId], references: [id], onDelete: SetNull)
 
   @@index([status, nextRetryAt])
+  @@index([meetingId])
   @@index([userId, createdAt(sort: Desc)])
   @@index([buzzerCallId])
   @@index([monthlyReportDeliveryId])
@@ -762,21 +854,42 @@ model PersonalTaskActivity {
 }
 
 model EmployeeAvailability {
-  id               String                   @id @default(uuid()) @db.Uuid
-  userId           String                   @unique @db.Uuid
-  status           AvailabilityStatus       @default(UNCONFIRMED)
-  activeBreakId    String?                  @unique @db.Uuid
-  connectionStatus ConnectionPresenceStatus @default(OFFLINE)
-  lastSeenAt       DateTime?                @db.Timestamptz(6)
-  statusUpdatedAt  DateTime                 @default(now()) @db.Timestamptz(6)
-  createdAt        DateTime                 @default(now()) @db.Timestamptz(6)
-  updatedAt        DateTime                 @updatedAt @db.Timestamptz(6)
+  id                      String                   @id @default(uuid()) @db.Uuid
+  userId                  String                   @unique @db.Uuid
+  status                  AvailabilityStatus       @default(UNCONFIRMED)
+  activeBreakId           String?                  @unique @db.Uuid
+  activePresenceSessionId String?                  @unique @db.Uuid
+  connectionStatus        ConnectionPresenceStatus @default(OFFLINE)
+  lastSeenAt              DateTime?                @db.Timestamptz(6)
+  statusUpdatedAt         DateTime                 @default(now()) @db.Timestamptz(6)
+  createdAt               DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime                 @updatedAt @db.Timestamptz(6)
 
-  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  activeBreak EmployeeBreakSession? @relation("ActiveBreakSession", fields: [activeBreakId], references: [id], onDelete: SetNull)
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeBreak           EmployeeBreakSession?    @relation("ActiveBreakSession", fields: [activeBreakId], references: [id], onDelete: SetNull)
+  activePresenceSession EmployeePresenceSession? @relation("ActivePresenceSession", fields: [activePresenceSessionId], references: [id], onDelete: SetNull)
 
   @@index([status])
   @@index([connectionStatus])
+}
+
+model EmployeePresenceSession {
+  id              String                @id @default(uuid()) @db.Uuid
+  employeeId      String                @db.Uuid
+  startedAt       DateTime              @default(now()) @db.Timestamptz(6)
+  endedAt         DateTime?             @db.Timestamptz(6)
+  lastHeartbeatAt DateTime              @default(now()) @db.Timestamptz(6)
+  status          PresenceSessionStatus @default(ONLINE)
+  endReason       PresenceEndReason?
+  createdAt       DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @db.Timestamptz(6)
+
+  employee           User                        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  activeAvailability EmployeeAvailability?       @relation("ActivePresenceSession")
+  events             EmployeeAvailabilityEvent[]
+
+  @@index([employeeId, startedAt(sort: Desc)])
+  @@index([status, lastHeartbeatAt])
 }
 
 model EmployeeBreakSession {
@@ -800,18 +913,20 @@ model EmployeeBreakSession {
 }
 
 model EmployeeAvailabilityEvent {
-  id             String                @id @default(uuid()) @db.Uuid
-  userId         String                @db.Uuid
-  eventType      AvailabilityEventType
-  previousStatus AvailabilityStatus?
-  newStatus      AvailabilityStatus
-  breakSessionId String?               @db.Uuid
-  breakType      BreakType?
-  metadata       Json?                 @db.JsonB
-  createdAt      DateTime              @default(now()) @db.Timestamptz(6)
+  id                String                @id @default(uuid()) @db.Uuid
+  userId            String                @db.Uuid
+  eventType         AvailabilityEventType
+  previousStatus    AvailabilityStatus?
+  newStatus         AvailabilityStatus
+  breakSessionId    String?               @db.Uuid
+  presenceSessionId String?               @db.Uuid
+  breakType         BreakType?
+  metadata          Json?                 @db.JsonB
+  createdAt         DateTime              @default(now()) @db.Timestamptz(6)
 
-  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  breakSession EmployeeBreakSession? @relation(fields: [breakSessionId], references: [id], onDelete: SetNull)
+  user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  breakSession    EmployeeBreakSession?    @relation(fields: [breakSessionId], references: [id], onDelete: SetNull)
+  presenceSession EmployeePresenceSession? @relation(fields: [presenceSessionId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt(sort: Desc)])
 }
@@ -832,22 +947,24 @@ enum MessageSenderType {
 }
 
 model Conversation {
-  id             String           @id @default(uuid()) @db.Uuid
-  organizationId String           @default("00000000-0000-0000-0000-000000000001") @db.Uuid
-  type           ConversationType
-  taskId         String?          @unique @db.Uuid
-  directPairKey  String?          @unique @db.VarChar(80)
-  createdById    String           @db.Uuid
-  lastMessageAt  DateTime?        @db.Timestamptz(6)
-  archivedAt     DateTime?        @db.Timestamptz(6)
-  createdAt      DateTime         @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime         @updatedAt @db.Timestamptz(6)
+  id                String           @id @default(uuid()) @db.Uuid
+  organizationId    String           @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  type              ConversationType
+  taskId            String?          @unique @db.Uuid
+  assignmentGroupId String?          @unique @db.Uuid
+  directPairKey     String?          @unique @db.VarChar(80)
+  createdById       String           @db.Uuid
+  lastMessageAt     DateTime?        @db.Timestamptz(6)
+  archivedAt        DateTime?        @db.Timestamptz(6)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @db.Timestamptz(6)
 
-  task         Task?                     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  createdBy    User                      @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  participants ConversationParticipant[]
-  messages     Message[]
-  outboxEvents NotificationOutbox[]
+  task            Task?                     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignmentGroup TaskAssignmentGroup?      @relation(fields: [assignmentGroupId], references: [id], onDelete: Cascade)
+  createdBy       User                      @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  participants    ConversationParticipant[]
+  messages        Message[]
+  outboxEvents    NotificationOutbox[]
 
   @@index([organizationId, type, lastMessageAt(sort: Desc)])
   @@index([lastMessageAt(sort: Desc)])
@@ -959,4 +1076,310 @@ model MessageEditHistory {
   editedBy User    @relation("MessageEditor", fields: [editedById], references: [id], onDelete: Restrict)
 
   @@index([messageId, editedAt(sort: Desc)])
+}
+
+// ============================================================================
+// Team Management Foundation (Prompt 1)
+// ============================================================================
+
+enum TeamStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TeamMembershipEventType {
+  TEAM_CREATED
+  TEAM_UPDATED
+  TEAM_DEACTIVATED
+  TEAM_REACTIVATED
+  MEMBER_ADDED
+  MEMBER_REMOVED
+  PRIMARY_SET
+  PRIMARY_CLEARED
+  LEAD_APPOINTED
+  LEAD_CHANGED
+  LEAD_CLEARED
+}
+
+model Team {
+  id              String     @id @default(uuid()) @db.Uuid
+  organizationId  String     @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  name            String     @db.VarChar(120)
+  normalizedName  String     @db.VarChar(120)
+  description     String?    @db.Text
+  status          TeamStatus @default(ACTIVE)
+  leadEmployeeId  String?    @db.Uuid
+  createdById     String     @db.Uuid
+  deactivatedById String?    @db.Uuid
+  deactivatedAt   DateTime?  @db.Timestamptz(6)
+  createdAt       DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(6)
+
+  leadEmployee  User?                 @relation("TeamLead", fields: [leadEmployeeId], references: [id], onDelete: SetNull)
+  createdBy     User                  @relation("TeamCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  deactivatedBy User?                 @relation("TeamDeactivator", fields: [deactivatedById], references: [id], onDelete: SetNull)
+  memberships      TeamMembership[]
+  events           TeamMembershipEvent[]
+  activities       TaskActivity[]
+  notifications    Notification[]
+  assignmentGroups TaskAssignmentGroup[]
+  assignedTasks    Task[]
+  snapshots        TeamMembershipSnapshot[]
+
+  @@unique([organizationId, normalizedName])
+  @@index([organizationId, status, name])
+  @@index([leadEmployeeId])
+  @@index([createdById])
+}
+
+model TeamMembership {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  teamId         String    @db.Uuid
+  employeeId     String    @db.Uuid
+  isPrimary      Boolean   @default(false)
+  isActive       Boolean   @default(true)
+  joinedAt       DateTime  @default(now()) @db.Timestamptz(6)
+  removedAt      DateTime? @db.Timestamptz(6)
+  addedById      String    @db.Uuid
+  removedById    String?   @db.Uuid
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  // PostgreSQL migration additionally enforces:
+  // - Partial UNIQUE ("teamId", "employeeId") WHERE "isActive" = true
+  // - Partial UNIQUE ("employeeId") WHERE "isActive" = true AND "isPrimary" = true
+  // - CHECK ("isActive" = true -> removedAt IS NULL AND removedById IS NULL; "isActive" = false -> isPrimary = false AND removedAt IS NOT NULL)
+  team      Team                  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  employee  User                  @relation("TeamMemberEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  addedBy   User                  @relation("TeamMembershipAddedBy", fields: [addedById], references: [id], onDelete: Restrict)
+  removedBy User?                    @relation("TeamMembershipRemovedBy", fields: [removedById], references: [id], onDelete: SetNull)
+  events    TeamMembershipEvent[]
+  snapshots TeamMembershipSnapshot[]
+
+  @@index([teamId, isActive])
+  @@index([employeeId, isActive])
+  @@index([employeeId, joinedAt(sort: Desc)])
+}
+
+model TeamMembershipEvent {
+  id             String                  @id @default(uuid()) @db.Uuid
+  organizationId String                  @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  teamId         String                  @db.Uuid
+  employeeId     String?                 @db.Uuid
+  membershipId   String?                 @db.Uuid
+  actorId        String                  @db.Uuid
+  eventType      TeamMembershipEventType
+  previousValue  String?                 @db.VarChar(255)
+  newValue       String?                 @db.VarChar(255)
+  metadata       Json?                   @db.JsonB
+  createdAt      DateTime                @default(now()) @db.Timestamptz(6)
+
+  team       Team            @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  employee   User?           @relation("TeamEventSubjectEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  membership TeamMembership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  actor      User            @relation("TeamEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([teamId, createdAt(sort: Desc)])
+  @@index([employeeId, createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
+}
+
+// ============================================================================
+// Team Task Assignment, Batches & Immutable Membership Snapshots (Prompt 2)
+// ============================================================================
+
+enum AssignmentTargetType {
+  INDIVIDUAL_EMPLOYEE
+  MULTIPLE_EMPLOYEES
+  ENTIRE_TEAM
+}
+
+enum TaskExecutionMode {
+  SINGLE
+  COLLABORATIVE
+  INDIVIDUAL
+}
+
+model TaskAssignmentGroup {
+  id                 String               @id @default(uuid()) @db.Uuid
+  organizationId     String               @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  targetType         AssignmentTargetType
+  executionMode      TaskExecutionMode
+  sourceTeamId       String?              @db.Uuid
+  sourceTeamName     String?              @db.VarChar(120)
+  title              String               @db.VarChar(200)
+  description        String               @db.Text
+  priority           TaskPriority         @default(MEDIUM)
+  startDate          DateTime             @db.Timestamptz(6)
+  submissionDeadline DateTime             @db.Timestamptz(6)
+  taskLeadId         String?              @db.Uuid
+  createdById        String               @db.Uuid
+  statusSnapshotAt   DateTime             @default(now()) @db.Timestamptz(6)
+  cancelledAt        DateTime?            @db.Timestamptz(6)
+  cancellationReason String?              @db.Text
+  clientRequestId    String?              @unique @db.VarChar(64)
+  createdAt          DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @db.Timestamptz(6)
+
+  sourceTeam    Team?                    @relation(fields: [sourceTeamId], references: [id], onDelete: SetNull)
+  taskLead      User?                    @relation("AssignmentGroupTaskLead", fields: [taskLeadId], references: [id], onDelete: SetNull)
+  createdBy     User                     @relation("AssignmentGroupCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  tasks         Task[]
+  snapshots     TeamMembershipSnapshot[]
+  conversation  Conversation?
+  activities    TaskActivity[]
+  notifications Notification[]
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([sourceTeamId, executionMode])
+  @@index([createdById])
+}
+
+model TeamMembershipSnapshot {
+  id                      String         @id @default(uuid()) @db.Uuid
+  organizationId          String         @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  assignmentGroupId       String         @db.Uuid
+  teamId                  String?        @db.Uuid
+  teamNameAtAssignment    String?        @db.VarChar(120)
+  membershipId            String?        @db.Uuid
+  employeeId              String         @db.Uuid
+  taskId                  String?        @db.Uuid
+  taskRole                AssignmentRole @default(MEMBER)
+  wasTeamLeadAtAssignment Boolean        @default(false)
+  isActiveParticipant     Boolean        @default(true)
+  removedFromTaskAt       DateTime?      @db.Timestamptz(6)
+  removedFromTaskById     String?        @db.Uuid
+  createdById             String         @db.Uuid
+  capturedAt              DateTime       @default(now()) @db.Timestamptz(6)
+
+  assignmentGroup TaskAssignmentGroup @relation(fields: [assignmentGroupId], references: [id], onDelete: Cascade)
+  team            Team?               @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  membership      TeamMembership?     @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  employee        User                @relation("SnapshotEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  task            Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  createdBy       User                @relation("SnapshotCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  removedFromTaskBy User?             @relation("SnapshotRemover", fields: [removedFromTaskById], references: [id], onDelete: SetNull)
+
+  @@unique([assignmentGroupId, employeeId])
+  @@index([employeeId, isActiveParticipant])
+  @@index([taskId])
+  @@index([teamId])
+}
+
+// ============================================================================
+// Meetings Management, Scheduling & Calendar Foundation (Prompt 1)
+// ============================================================================
+
+enum MeetingStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum MeetingParticipantStatus {
+  INVITED
+}
+
+model Meeting {
+  id                 String        @id @default(uuid()) @db.Uuid
+  organizationId     String        @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  title              String        @db.VarChar(200)
+  description        String?       @db.Text
+  startAt            DateTime      @db.Timestamptz(6)
+  endAt              DateTime      @db.Timestamptz(6)
+  timeZone           String        @default("UTC") @db.VarChar(64)
+  location           String?       @db.VarChar(255)
+  externalUrl        String?       @db.VarChar(500)
+  status             MeetingStatus @default(SCHEDULED)
+  scheduleVersion    Int           @default(1)
+  clientRequestId    String?       @unique @db.VarChar(64)
+  createdById        String        @db.Uuid
+  cancelledAt        DateTime?     @db.Timestamptz(6)
+  cancelledById      String?       @db.Uuid
+  cancellationReason String?       @db.Text
+  completedAt        DateTime?     @db.Timestamptz(6)
+  completedById      String?       @db.Uuid
+  createdAt          DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(6)
+
+  createdBy    User                 @relation("MeetingCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy  User?                @relation("MeetingCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  completedBy   User?                @relation("MeetingCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+  participants  MeetingParticipant[]
+  reminders     MeetingReminder[]
+  notifications Notification[]
+  outboxItems   NotificationOutbox[]
+
+  @@index([organizationId, status, startAt])
+  @@index([organizationId, startAt, endAt])
+  @@index([createdById, startAt])
+}
+
+model MeetingParticipant {
+  id         String                   @id @default(uuid()) @db.Uuid
+  meetingId  String                   @db.Uuid
+  employeeId String                   @db.Uuid
+  addedById  String                   @db.Uuid
+  status     MeetingParticipantStatus @default(INVITED)
+  addedAt    DateTime                 @default(now()) @db.Timestamptz(6)
+  createdAt  DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime                 @updatedAt @db.Timestamptz(6)
+
+  meeting  Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  employee User    @relation("MeetingParticipantEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  addedBy  User    @relation("MeetingParticipantAddedBy", fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@unique([meetingId, employeeId])
+  @@index([employeeId, meetingId])
+}
+
+// ============================================================================
+// Meeting Notifications & Automatic Reminder Scheduling (Prompt 2)
+// ============================================================================
+
+enum MeetingReminderType {
+  REMINDER_24H
+  REMINDER_30M
+  REMINDER_IMMEDIATE
+  CUSTOM
+}
+
+enum MeetingReminderStatus {
+  PENDING
+  PROCESSING
+  SENT
+  CANCELLED
+  FAILED
+  DEAD_LETTER
+}
+
+model MeetingReminder {
+  id              String                @id @default(uuid()) @db.Uuid
+  organizationId  String                @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  meetingId       String                @db.Uuid
+  recipientId     String                @db.Uuid
+  scheduleVersion Int                   @default(1)
+  reminderType    MeetingReminderType
+  offsetMinutes   Int
+  reminderAt      DateTime              @db.Timestamptz(6)
+  status          MeetingReminderStatus @default(PENDING)
+  attempts        Int                   @default(0) @db.SmallInt
+  maxAttempts     Int                   @default(5) @db.SmallInt
+  nextRetryAt     DateTime              @default(now()) @db.Timestamptz(6)
+  lastAttemptAt   DateTime?             @db.Timestamptz(6)
+  deliveredAt     DateTime?             @db.Timestamptz(6)
+  cancelledAt     DateTime?             @db.Timestamptz(6)
+  lastError       String?               @db.Text
+  idempotencyKey  String                @unique @db.VarChar(160)
+  createdAt       DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @db.Timestamptz(6)
+
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  recipient User    @relation("MeetingReminderRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([status, reminderAt])
+  @@index([status, nextRetryAt])
+  @@index([meetingId, status])
+  @@index([recipientId, status])
 }

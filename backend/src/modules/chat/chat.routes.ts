@@ -12,6 +12,7 @@ import { validateBody } from '../../middleware/validate';
 import { AppError } from '../../utils/errors';
 import { sendSuccess } from '../../utils/response';
 import {
+  assignmentGroupIdParamSchema,
   conversationIdParamSchema,
   createDirectConversationSchema,
   editMessageSchema,
@@ -32,6 +33,7 @@ import {
   deleteConversationMessage,
   editConversationMessage,
   getConversationDetails,
+  getOrCreateBatchConversation,
   getOrCreateTaskConversation,
   getUserUnreadSummary,
   listConversationMessages,
@@ -57,6 +59,14 @@ function parseTaskId(params: Record<string, unknown>): string {
     throw new AppError(400, 'VALIDATION_ERROR', 'Invalid task ID');
   }
   return parsed.data.taskId;
+}
+
+function parseGroupId(params: Record<string, unknown>): string {
+  const parsed = assignmentGroupIdParamSchema.safeParse(params);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid assignment group ID');
+  }
+  return parsed.data.groupId;
 }
 
 function parseMessageParams(params: Record<string, unknown>): {
@@ -371,6 +381,21 @@ export function createChatRouter(env: AppEnv): Router {
       try {
         const taskId = parseTaskId(req.params);
         const result = await getOrCreateTaskConversation(req.auth!, taskId);
+        sendSuccess(res, { conversation: result.conversation });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/assignment-groups/:groupId/conversation',
+    authenticateJwt,
+    requirePasswordChanged,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const groupId = parseGroupId(req.params);
+        const result = await getOrCreateBatchConversation(req.auth!, groupId);
         sendSuccess(res, { conversation: result.conversation });
       } catch (err) {
         next(err);

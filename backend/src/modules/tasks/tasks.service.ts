@@ -12,6 +12,7 @@ import {
   PersistedTaskSystemEvent,
   createTaskSystemMessageInTx,
   publishPersistedTaskSystemMessages,
+  syncBatchConversationParticipantsInTx,
   syncTaskConversationParticipantsInTx,
 } from '../chat/chat.service';
 import { publishRevokeConversationParticipants } from '../../realtime/chatEvents';
@@ -99,6 +100,42 @@ const TASK_DETAIL_INCLUDE = {
   },
   createdBy: {
     select: { id: true, fullName: true, email: true },
+  },
+  sourceTeam: {
+    select: { id: true, name: true, status: true },
+  },
+  assignmentGroup: {
+    select: {
+      id: true,
+      targetType: true,
+      executionMode: true,
+      sourceTeamId: true,
+      sourceTeamName: true,
+      statusSnapshotAt: true,
+      cancelledAt: true,
+      cancellationReason: true,
+      taskLeadId: true,
+      conversation: { select: { id: true } },
+      _count: { select: { snapshots: true, tasks: true } },
+    },
+  },
+  snapshots: {
+    orderBy: [{ taskRole: 'asc' as const }, { capturedAt: 'asc' as const }],
+    select: {
+      id: true,
+      employeeId: true,
+      teamId: true,
+      teamNameAtAssignment: true,
+      membershipId: true,
+      taskRole: true,
+      wasTeamLeadAtAssignment: true,
+      isActiveParticipant: true,
+      removedFromTaskAt: true,
+      capturedAt: true,
+      employee: {
+        select: { id: true, fullName: true, email: true, jobTitle: true, isActive: true },
+      },
+    },
   },
   assignments: {
     where: { isActive: true },
@@ -220,6 +257,9 @@ export async function listAdminActivity(query: {
       'DEADLINE_CHANGED',
       'TASK_REASSIGNED',
       'TASK_CANCELLED',
+      'TEAM_TASK_BATCH_CREATED',
+      'TEAM_TASK_BATCH_CANCELLED',
+      'TASK_PARTICIPANT_REMOVED',
     ],
     EMPLOYEES: [
       'EMPLOYEE_CREATED',
@@ -319,6 +359,10 @@ export async function listAdminTasks(query: AdminListTasksQuery) {
         assignedAt: true,
         revisionCount: true,
         progressPercent: true,
+        executionMode: true,
+        sourceTeamId: true,
+        sourceTeamName: true,
+        assignmentGroupId: true,
         assignee: { select: { id: true, fullName: true, jobTitle: true } },
         _count: { select: { referenceLinks: true, submissions: true } },
       },
@@ -359,6 +403,15 @@ export async function createAdminTask(
   const normalizedLinks = validateLinks(input.referenceLinks, env);
 
   if (input.clientRequestId) {
+    const existingGroup = await prisma.taskAssignmentGroup.findUnique({
+      where: { clientRequestId: input.clientRequestId },
+      include: {
+        tasks: { include: TASK_DETAIL_INCLUDE },
+      },
+    });
+    if (existingGroup && existingGroup.tasks.length > 0) {
+      return formatTaskSummaryDto(existingGroup.tasks[0]);
+    }
     const existing = await prisma.task.findUnique({
       where: { clientRequestId: input.clientRequestId },
       include: TASK_DETAIL_INCLUDE,
@@ -368,42 +421,375 @@ export async function createAdminTask(
     }
   }
 
-  const requestedIds = Array.from(
-    new Set(
-      input.assigneeIds && input.assigneeIds.length > 0
-        ? input.assigneeIds
-        : input.assigneeId
-        ? [input.assigneeId]
-        : [],
-    ),
-  );
-  if (requestedIds.length === 0) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'At least one assignee is required');
+  const adminUser = await prisma.user.findUnique({
+    where: { id: adminId },
+    select: { organizationId: true, fullName: true },
+  });
+  const orgId = adminUser?.organizationId ?? '00000000-0000-0000-0000-000000000001';
+  const actorName = adminUser?.fullName ?? 'Admin';
+
+  const inferredTarget =
+    input.targetType ??
+    (input.teamId
+      ? 'ENTIRE_TEAM'
+      : input.assigneeIds && input.assigneeIds.length > 1
+        ? 'MULTIPLE_EMPLOYEES'
+        : 'INDIVIDUAL_EMPLOYEE');
+
+  const resolvedExecutionMode =
+    input.executionMode ??
+    (inferredTarget === 'ENTIRE_TEAM' ? 'COLLABORATIVE' : 'SINGLE');
+
+  let sourceTeam: {
+    id: string;
+    name: string;
+    status: 'ACTIVE' | 'INACTIVE';
+    leadEmployeeId: string | null;
+  } | null = null;
+
+  let participantEntries: Array<{
+    employeeId: string;
+    fullName: string;
+    membershipId: string | null;
+    wasTeamLeadAtAssignment: boolean;
+  }> = [];
+
+  if (inferredTarget === 'ENTIRE_TEAM') {
+    if (!input.teamId) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'teamId is required when assigning a team');
+    }
+
+    const team = await prisma.team.findFirst({
+      where: { id: input.teamId, organizationId: orgId },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        leadEmployeeId: true,
+        memberships: {
+          where: {
+            isActive: true,
+            employee: { isActive: true, role: 'EMPLOYEE' },
+          },
+          orderBy: [{ isPrimary: 'desc' }, { joinedAt: 'asc' }],
+          select: {
+            id: true,
+            employeeId: true,
+            employee: { select: { id: true, fullName: true } },
+          },
+        },
+      },
+    });
+
+    if (!team) {
+      throw new AppError(404, 'NOT_FOUND', 'Selected team not found');
+    }
+    if (team.status !== 'ACTIVE') {
+      throw new AppError(
+        409,
+        'TEAM_INACTIVE',
+        'Inactive teams cannot be assigned new tasks',
+      );
+    }
+    if (team.memberships.length === 0) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Selected team has no eligible active employees to assign',
+      );
+    }
+
+    sourceTeam = {
+      id: team.id,
+      name: team.name,
+      status: team.status,
+      leadEmployeeId: team.leadEmployeeId,
+    };
+
+    participantEntries = team.memberships.map(m => ({
+      employeeId: m.employeeId,
+      fullName: m.employee.fullName,
+      membershipId: m.id,
+      wasTeamLeadAtAssignment: team.leadEmployeeId === m.employeeId,
+    }));
+  } else {
+    const requestedIds = Array.from(
+      new Set(
+        input.assigneeIds && input.assigneeIds.length > 0
+          ? input.assigneeIds
+          : input.assigneeId
+            ? [input.assigneeId]
+            : [],
+      ),
+    );
+    if (requestedIds.length === 0) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'At least one assignee is required');
+    }
+
+    const assignees = await prisma.user.findMany({
+      where: { id: { in: requestedIds }, role: 'EMPLOYEE', isActive: true },
+      select: { id: true, fullName: true },
+    });
+    if (assignees.length !== requestedIds.length) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'All assignees must be active employee accounts',
+        [{ field: 'assigneeIds', issue: 'Invalid or deactivated employee' }],
+      );
+    }
+
+    const nameMap = new Map(assignees.map(a => [a.id, a.fullName]));
+    participantEntries = requestedIds.map(id => ({
+      employeeId: id,
+      fullName: nameMap.get(id) ?? 'Employee',
+      membershipId: null,
+      wasTeamLeadAtAssignment: false,
+    }));
   }
 
-  const assignees = await prisma.user.findMany({
-    where: { id: { in: requestedIds }, role: 'EMPLOYEE', isActive: true },
-    select: { id: true, fullName: true },
-  });
-  if (assignees.length !== requestedIds.length) {
+  const participantIdSet = new Set(participantEntries.map(p => p.employeeId));
+  let resolvedTaskLeadId = input.taskLeadId ?? input.teamLeadId ?? null;
+
+  if (resolvedTaskLeadId && !participantIdSet.has(resolvedTaskLeadId)) {
     throw new AppError(
       400,
       'VALIDATION_ERROR',
-      'All assignees must be active employee accounts',
-      [{ field: 'assigneeIds', issue: 'Invalid or deactivated employee' }],
+      'Task Lead must belong to the assigned participant snapshot',
+      [{ field: 'taskLeadId', issue: 'Must be an eligible participant' }],
     );
   }
 
-  const leadId = input.teamLeadId ?? null;
-  const primaryAssigneeId = leadId ?? requestedIds[0];
-  const primaryAssignee = assignees.find(a => a.id === primaryAssigneeId) ?? assignees[0];
+  if (
+    resolvedExecutionMode === 'COLLABORATIVE' &&
+    !resolvedTaskLeadId &&
+    inferredTarget === 'ENTIRE_TEAM'
+  ) {
+    if (sourceTeam?.leadEmployeeId && participantIdSet.has(sourceTeam.leadEmployeeId)) {
+      resolvedTaskLeadId = sourceTeam.leadEmployeeId;
+    } else {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Select one Task Lead from the eligible team participants for Collaborative mode',
+        [{ field: 'taskLeadId', issue: 'Task Lead is required' }],
+      );
+    }
+  }
+
+  const isGroupTracked =
+    inferredTarget === 'ENTIRE_TEAM' ||
+    resolvedExecutionMode === 'COLLABORATIVE' ||
+    resolvedExecutionMode === 'INDIVIDUAL';
+
+  const now = new Date();
+
+  // ---------------- Mode B: Individual Tasks (one independent Task per snapshot member + shared batch discussion) ----------------
+  if (resolvedExecutionMode === 'INDIVIDUAL') {
+    const createdBatch = await prisma.$transaction(async tx => {
+      const group = await tx.taskAssignmentGroup.create({
+        data: {
+          organizationId: orgId,
+          targetType: inferredTarget,
+          executionMode: 'INDIVIDUAL',
+          sourceTeamId: sourceTeam?.id ?? null,
+          sourceTeamName: sourceTeam?.name ?? null,
+          title: input.title,
+          description: input.description,
+          priority: input.priority,
+          startDate,
+          submissionDeadline,
+          taskLeadId: null,
+          createdById: adminId,
+          statusSnapshotAt: now,
+          clientRequestId: input.clientRequestId ?? null,
+        },
+      });
+
+      const createdTasks = [];
+      for (const participant of participantEntries) {
+        const indTask = await tx.task.create({
+          data: {
+            title: input.title,
+            description: input.description,
+            instructions: input.instructions ?? null,
+            priority: input.priority,
+            status: 'NOT_STARTED',
+            startDate,
+            submissionDeadline,
+            assigneeId: participant.employeeId,
+            createdById: adminId,
+            assignmentGroupId: group.id,
+            executionMode: 'INDIVIDUAL',
+            sourceTeamId: sourceTeam?.id ?? null,
+            sourceTeamName: sourceTeam?.name ?? null,
+            assignments: {
+              create: {
+                employeeId: participant.employeeId,
+                assignmentRole: 'MEMBER',
+                status: 'NOT_STARTED',
+                progressPercent: 0,
+              },
+            },
+            ...(normalizedLinks.length > 0
+              ? {
+                  referenceLinks: {
+                    create: normalizedLinks.map(l => ({
+                      kind: 'REFERENCE',
+                      url: l.url,
+                      label: l.label,
+                      domain: l.domain,
+                    })),
+                  },
+                }
+              : {}),
+          },
+        });
+
+        await tx.teamMembershipSnapshot.create({
+          data: {
+            organizationId: orgId,
+            assignmentGroupId: group.id,
+            teamId: sourceTeam?.id ?? null,
+            teamNameAtAssignment: sourceTeam?.name ?? null,
+            membershipId: participant.membershipId,
+            employeeId: participant.employeeId,
+            taskId: indTask.id,
+            taskRole: 'MEMBER',
+            wasTeamLeadAtAssignment: participant.wasTeamLeadAtAssignment,
+            isActiveParticipant: true,
+            createdById: adminId,
+            capturedAt: now,
+          },
+        });
+
+        await tx.taskActivity.create({
+          data: {
+            taskId: indTask.id,
+            teamId: sourceTeam?.id ?? null,
+            assignmentGroupId: group.id,
+            targetUserId: participant.employeeId,
+            actorId: adminId,
+            type: 'TASK_CREATED',
+            summary: sourceTeam
+              ? `assigned individual task from team "${sourceTeam.name}" to ${participant.fullName}`
+              : `assigned individual task to ${participant.fullName}`,
+            metadata: {
+              assignmentGroupId: group.id,
+              executionMode: 'INDIVIDUAL',
+              sourceTeamId: sourceTeam?.id ?? null,
+              sourceTeamName: sourceTeam?.name ?? null,
+              employeeId: participant.employeeId,
+            },
+          },
+        });
+
+        await enqueueNotification(tx, {
+          userId: participant.employeeId,
+          taskId: indTask.id,
+          teamId: sourceTeam?.id ?? undefined,
+          assignmentGroupId: group.id,
+          type: 'INDIVIDUAL_TASK_ASSIGNED',
+          title: `New Individual Task: ${indTask.title}`,
+          body: sourceTeam
+            ? `Assigned individually via "${sourceTeam.name}" (due ${submissionDeadline.toISOString().slice(0, 10)}).`
+            : `You have an individual task assignment "${indTask.title}".`,
+          dedupKey: `ind-task-assigned:${group.id}:${participant.employeeId}`,
+          taskTitle: indTask.title,
+          targetScreen: 'TaskDetails',
+          sendEmail: true,
+        });
+
+        createdTasks.push(indTask);
+      }
+
+      await tx.taskActivity.create({
+        data: {
+          teamId: sourceTeam?.id ?? null,
+          assignmentGroupId: group.id,
+          actorId: adminId,
+          type: 'TEAM_TASK_BATCH_CREATED',
+          summary: sourceTeam
+            ? `assigned "${input.title}" individually to ${participantEntries.length} snapshot members of ${sourceTeam.name}`
+            : `created individual task batch "${input.title}" for ${participantEntries.length} employees`,
+          metadata: {
+            assignmentGroupId: group.id,
+            executionMode: 'INDIVIDUAL',
+            sourceTeamId: sourceTeam?.id ?? null,
+            sourceTeamName: sourceTeam?.name ?? null,
+            snapshotCount: participantEntries.length,
+          },
+        },
+      });
+
+      const sysEvent = await createTaskSystemMessageInTx(tx, {
+        assignmentGroupId: group.id,
+        dedupKey: `sys:BATCH_CREATED:${group.id}`,
+        content: sourceTeam
+          ? `${actorName} assigned "${input.title}" in Individual mode to ${participantEntries.length} members of ${sourceTeam.name}.`
+          : `${actorName} assigned "${input.title}" in Individual mode to ${participantEntries.map(p => p.fullName).join(', ')}.`,
+        metadata: {
+          eventType: 'TASK_ASSIGNED',
+          taskId: createdTasks[0]?.id ?? group.id,
+          actorId: adminId,
+          actorName,
+          actorRole: 'ADMIN',
+          newValue: participantEntries.map(p => p.fullName).join(', '),
+        },
+      });
+
+      const primaryTaskDetail = await tx.task.findUniqueOrThrow({
+        where: { id: createdTasks[0].id },
+        include: TASK_DETAIL_INCLUDE,
+      });
+
+      return {
+        primaryTaskDetail,
+        assignmentGroup: group,
+        createdTaskIds: createdTasks.map(t => t.id),
+        sysEvent,
+      };
+    });
+
+    await publishPersistedTaskSystemMessages([createdBatch.sysEvent]);
+
+    return {
+      ...formatTaskSummaryDto(createdBatch.primaryTaskDetail),
+      assignmentGroup: createdBatch.assignmentGroup,
+      createdTaskIds: createdBatch.createdTaskIds,
+      tasksCreatedCount: createdBatch.createdTaskIds.length,
+    };
+  }
+
+  // ---------------- Mode A (Collaborative) or Legacy Single/Multi ----------------
+  const primaryAssigneeId = resolvedTaskLeadId ?? participantEntries[0].employeeId;
+  const primaryParticipant =
+    participantEntries.find(p => p.employeeId === primaryAssigneeId) ??
+    participantEntries[0];
 
   const created = await prisma.$transaction(async tx => {
-    const actor = await tx.user.findUnique({
-      where: { id: adminId },
-      select: { fullName: true },
-    });
-    const actorName = actor?.fullName ?? 'Admin';
+    let groupId: string | null = null;
+    if (isGroupTracked) {
+      const group = await tx.taskAssignmentGroup.create({
+        data: {
+          organizationId: orgId,
+          targetType: inferredTarget,
+          executionMode: resolvedExecutionMode,
+          sourceTeamId: sourceTeam?.id ?? null,
+          sourceTeamName: sourceTeam?.name ?? null,
+          title: input.title,
+          description: input.description,
+          priority: input.priority,
+          startDate,
+          submissionDeadline,
+          taskLeadId: resolvedTaskLeadId,
+          createdById: adminId,
+          statusSnapshotAt: now,
+          clientRequestId: input.clientRequestId ?? null,
+        },
+      });
+      groupId = group.id;
+    }
 
     const task = await tx.task.create({
       data: {
@@ -414,13 +800,17 @@ export async function createAdminTask(
         status: 'NOT_STARTED',
         startDate,
         submissionDeadline,
-        assigneeId: primaryAssignee.id,
+        assigneeId: primaryParticipant.employeeId,
         createdById: adminId,
-        clientRequestId: input.clientRequestId ?? null,
+        assignmentGroupId: groupId,
+        executionMode: resolvedExecutionMode,
+        sourceTeamId: sourceTeam?.id ?? null,
+        sourceTeamName: sourceTeam?.name ?? null,
+        clientRequestId: !isGroupTracked ? (input.clientRequestId ?? null) : null,
         assignments: {
-          create: requestedIds.map(empId => ({
-            employeeId: empId,
-            assignmentRole: leadId === empId ? 'LEAD' : 'MEMBER',
+          create: participantEntries.map(p => ({
+            employeeId: p.employeeId,
+            assignmentRole: resolvedTaskLeadId === p.employeeId ? 'LEAD' : 'MEMBER',
             status: 'NOT_STARTED',
             progressPercent: 0,
           })),
@@ -440,37 +830,81 @@ export async function createAdminTask(
       },
     });
 
+    if (groupId) {
+      for (const participant of participantEntries) {
+        await tx.teamMembershipSnapshot.create({
+          data: {
+            organizationId: orgId,
+            assignmentGroupId: groupId,
+            teamId: sourceTeam?.id ?? null,
+            teamNameAtAssignment: sourceTeam?.name ?? null,
+            membershipId: participant.membershipId,
+            employeeId: participant.employeeId,
+            taskId: task.id,
+            taskRole:
+              resolvedTaskLeadId === participant.employeeId ? 'LEAD' : 'MEMBER',
+            wasTeamLeadAtAssignment: participant.wasTeamLeadAtAssignment,
+            isActiveParticipant: true,
+            createdById: adminId,
+            capturedAt: now,
+          },
+        });
+      }
+    }
+
     await tx.taskActivity.create({
       data: {
         taskId: task.id,
+        teamId: sourceTeam?.id ?? null,
+        assignmentGroupId: groupId,
         actorId: adminId,
         type: 'TASK_CREATED',
-        summary:
-          assignees.length > 1
-            ? `assigned task to ${assignees.length} employees`
-            : `assigned task to ${primaryAssignee.fullName}`,
+        summary: sourceTeam
+          ? `assigned collaborative task "${task.title}" to team "${sourceTeam.name}" (${participantEntries.length} members)`
+          : participantEntries.length > 1
+            ? `assigned task to ${participantEntries.length} employees`
+            : `assigned task to ${primaryParticipant.fullName}`,
         metadata: {
-          assigneeIds: requestedIds,
-          teamLeadId: leadId,
+          assigneeIds: participantEntries.map(p => p.employeeId),
+          teamLeadId: resolvedTaskLeadId,
+          taskLeadId: resolvedTaskLeadId,
+          executionMode: resolvedExecutionMode,
+          sourceTeamId: sourceTeam?.id ?? null,
+          sourceTeamName: sourceTeam?.name ?? null,
+          assignmentGroupId: groupId,
           priority: input.priority,
           submissionDeadline: submissionDeadline.toISOString(),
         },
       },
     });
 
-    const leadUser = leadId ? assignees.find(a => a.id === leadId) : undefined;
-    const memberNames = assignees
-      .filter(a => a.id !== leadId)
-      .map(a => a.fullName);
+    const leadUser = resolvedTaskLeadId
+      ? participantEntries.find(p => p.employeeId === resolvedTaskLeadId)
+      : undefined;
+    const memberNames = participantEntries
+      .filter(p => p.employeeId !== resolvedTaskLeadId)
+      .map(p => p.fullName);
 
-    for (const member of assignees) {
+    const notifType =
+      resolvedExecutionMode === 'COLLABORATIVE'
+        ? 'COLLABORATIVE_TASK_ASSIGNED'
+        : 'TASK_ASSIGNED';
+
+    for (const member of participantEntries) {
       await enqueueNotification(tx, {
-        userId: member.id,
+        userId: member.employeeId,
         taskId: task.id,
-        type: 'TASK_ASSIGNED',
-        title: `New Task Assigned: ${task.title}`,
-        body: `You have been assigned to "${task.title}" (due ${submissionDeadline.toISOString().slice(0, 10)}).`,
-        dedupKey: `task-assigned:${task.id}:${member.id}`,
+        teamId: sourceTeam?.id ?? undefined,
+        assignmentGroupId: groupId ?? undefined,
+        type: notifType,
+        title:
+          resolvedExecutionMode === 'COLLABORATIVE'
+            ? `New Team Task: ${task.title}`
+            : `New Task Assigned: ${task.title}`,
+        body: sourceTeam
+          ? `Assigned via "${sourceTeam.name}" (${resolvedExecutionMode === 'COLLABORATIVE' ? 'Collaborative' : 'Shared'}) — due ${submissionDeadline.toISOString().slice(0, 10)}.`
+          : `You have been assigned to "${task.title}" (due ${submissionDeadline.toISOString().slice(0, 10)}).`,
+        dedupKey: `task-assigned:${task.id}:${member.employeeId}`,
         taskTitle: task.title,
         teamLeadName: leadUser?.fullName,
         teamMembers: memberNames,
@@ -482,19 +916,20 @@ export async function createAdminTask(
     const sysEvent = await createTaskSystemMessageInTx(tx, {
       taskId: task.id,
       dedupKey: `sys:TASK_ASSIGNED:${task.id}`,
-      content:
-        assignees.length > 1
-          ? `${actorName} assigned this task to ${assignees.map(a => a.fullName).join(', ')}.`
-          : `${actorName} assigned this task to ${primaryAssignee.fullName}.`,
+      content: sourceTeam
+        ? `${actorName} assigned this collaborative task to ${sourceTeam.name} (${participantEntries.length} members).`
+        : participantEntries.length > 1
+          ? `${actorName} assigned this task to ${participantEntries.map(a => a.fullName).join(', ')}.`
+          : `${actorName} assigned this task to ${primaryParticipant.fullName}.`,
       metadata: {
         eventType: 'TASK_ASSIGNED',
         taskId: task.id,
         actorId: adminId,
         actorName,
         actorRole: 'ADMIN',
-        newValue: assignees.map(a => a.fullName).join(', '),
-        targetUserId: primaryAssignee.id,
-        targetUserName: primaryAssignee.fullName,
+        newValue: participantEntries.map(a => a.fullName).join(', '),
+        targetUserId: primaryParticipant.employeeId,
+        targetUserName: primaryParticipant.fullName,
       },
     });
 
@@ -974,8 +1409,31 @@ export async function manageTaskAssignments(
         throw new AppError(400, 'VALIDATION_ERROR', 'A task must have at least one assigned employee');
       }
       if (removable.length > 0) {
-        await tx.taskAssignment.deleteMany({
+        const removedEmpIds = removable.map(r => r.employeeId);
+        await tx.taskAssignment.updateMany({
           where: { id: { in: removable.map(r => r.id) } },
+          data: { isActive: false },
+        });
+        await tx.teamMembershipSnapshot.updateMany({
+          where: {
+            taskId,
+            employeeId: { in: removedEmpIds },
+            isActiveParticipant: true,
+          },
+          data: {
+            isActiveParticipant: false,
+            removedFromTaskAt: new Date(),
+            removedFromTaskById: adminId,
+          },
+        });
+        await tx.taskActivity.create({
+          data: {
+            taskId,
+            actorId: adminId,
+            type: 'TASK_PARTICIPANT_REMOVED',
+            summary: `removed ${removedEmpIds.length} participant(s) from task`,
+            metadata: { removedEmployeeIds: removedEmpIds },
+          },
         });
       }
     }
@@ -1132,7 +1590,16 @@ export async function cancelAdminTask(
   const updated = await prisma.$transaction(async tx => {
     const existing = await tx.task.findUnique({
       where: { id: taskId },
-      select: { id: true, title: true, assigneeId: true, status: true },
+      select: {
+        id: true,
+        title: true,
+        assigneeId: true,
+        status: true,
+        assignments: {
+          where: { isActive: true },
+          select: { employeeId: true },
+        },
+      },
     });
     if (!existing) {
       throw new AppError(404, 'NOT_FOUND', 'Task not found');
@@ -1173,19 +1640,27 @@ export async function cancelAdminTask(
       },
     });
 
-    await enqueueNotification(tx, {
-      userId: existing.assigneeId,
-      taskId,
-      type: 'TASK_CANCELLED',
-      title: 'Task cancelled',
-      body: reason?.trim()
-        ? `"${existing.title}" was cancelled: ${reason.trim()}`
-        : `"${existing.title}" was cancelled.`,
-      dedupKey: `task-cancelled:${taskId}`,
-      taskTitle: existing.title,
-      targetScreen: 'TaskDetails',
-      sendEmail: true,
-    });
+    const recipientIds = Array.from(
+      new Set([
+        existing.assigneeId,
+        ...existing.assignments.map(a => a.employeeId),
+      ]),
+    );
+    for (const recipientId of recipientIds) {
+      await enqueueNotification(tx, {
+        userId: recipientId,
+        taskId,
+        type: 'TASK_CANCELLED',
+        title: 'Task cancelled',
+        body: reason?.trim()
+          ? `"${existing.title}" was cancelled: ${reason.trim()}`
+          : `"${existing.title}" was cancelled.`,
+        dedupKey: `task-cancelled:${taskId}:${recipientId}`,
+        taskTitle: existing.title,
+        targetScreen: 'TaskDetails',
+        sendEmail: true,
+      });
+    }
 
     return tx.task.findUniqueOrThrow({
       where: { id: taskId },
@@ -1254,7 +1729,14 @@ export async function approveTaskSubmission(
   const txResult = await prisma.$transaction(async tx => {
     const task = await tx.task.findUnique({
       where: { id: taskId },
-      select: { id: true, title: true, assigneeId: true, status: true },
+      select: {
+        id: true,
+        title: true,
+        assigneeId: true,
+        status: true,
+        executionMode: true,
+        assignments: { where: { isActive: true }, select: { employeeId: true } },
+      },
     });
     if (!task) {
       throw new AppError(404, 'NOT_FOUND', 'Task not found');
@@ -1286,7 +1768,12 @@ export async function approveTaskSubmission(
       },
     });
 
-    if (latestPending.assignmentId) {
+    if (task.executionMode === 'COLLABORATIVE') {
+      await tx.taskAssignment.updateMany({
+        where: { taskId, isActive: true },
+        data: { status: 'APPROVED', approvedAt: now, progressPercent: 100 },
+      });
+    } else if (latestPending.assignmentId) {
       await tx.taskAssignment.update({
         where: { id: latestPending.assignmentId },
         data: { status: 'APPROVED', approvedAt: now, progressPercent: 100 },
@@ -1328,17 +1815,29 @@ export async function approveTaskSubmission(
       },
     });
 
-    await enqueueNotification(tx, {
-      userId: latestPending.submittedById,
-      taskId,
-      type: 'SUBMISSION_APPROVED',
-      title: 'Submission approved',
-      body: `Your submission v${latestPending.version} for "${task.title}" has been approved.`,
-      dedupKey: `submission-approved:${latestPending.id}`,
-      taskTitle: task.title,
-      targetScreen: 'TaskDetails',
-      sendEmail: true,
-    });
+    const approveRecipientIds =
+      task.executionMode === 'COLLABORATIVE'
+        ? Array.from(
+            new Set([
+              latestPending.submittedById,
+              ...task.assignments.map(a => a.employeeId),
+            ]),
+          )
+        : [latestPending.submittedById];
+
+    for (const recipientId of approveRecipientIds) {
+      await enqueueNotification(tx, {
+        userId: recipientId,
+        taskId,
+        type: 'SUBMISSION_APPROVED',
+        title: 'Submission approved',
+        body: `Your submission v${latestPending.version} for "${task.title}" has been approved.`,
+        dedupKey: `submission-approved:${latestPending.id}:${recipientId}`,
+        taskTitle: task.title,
+        targetScreen: 'TaskDetails',
+        sendEmail: true,
+      });
+    }
 
     const actor = await tx.user.findUnique({
       where: { id: adminId },
@@ -1386,7 +1885,14 @@ export async function rejectTaskSubmission(
   const txResult = await prisma.$transaction(async tx => {
     const task = await tx.task.findUnique({
       where: { id: taskId },
-      select: { id: true, title: true, assigneeId: true, status: true },
+      select: {
+        id: true,
+        title: true,
+        assigneeId: true,
+        status: true,
+        executionMode: true,
+        assignments: { where: { isActive: true }, select: { employeeId: true } },
+      },
     });
     if (!task) {
       throw new AppError(404, 'NOT_FOUND', 'Task not found');
@@ -1418,7 +1924,12 @@ export async function rejectTaskSubmission(
       },
     });
 
-    if (latestPending.assignmentId) {
+    if (task.executionMode === 'COLLABORATIVE') {
+      await tx.taskAssignment.updateMany({
+        where: { taskId, isActive: true },
+        data: { status: 'REJECTED', revisionCount: { increment: 1 } },
+      });
+    } else if (latestPending.assignmentId) {
       await tx.taskAssignment.update({
         where: { id: latestPending.assignmentId },
         data: { status: 'REJECTED', revisionCount: { increment: 1 } },
@@ -1453,17 +1964,29 @@ export async function rejectTaskSubmission(
       },
     });
 
-    await enqueueNotification(tx, {
-      userId: latestPending.submittedById,
-      taskId,
-      type: 'SUBMISSION_REJECTED',
-      title: 'Revisions requested',
-      body: `Revisions were requested on v${latestPending.version} for "${task.title}": ${feedback.trim()}`,
-      dedupKey: `submission-rejected:${latestPending.id}`,
-      taskTitle: task.title,
-      targetScreen: 'TaskDetails',
-      sendEmail: true,
-    });
+    const rejectRecipientIds =
+      task.executionMode === 'COLLABORATIVE'
+        ? Array.from(
+            new Set([
+              latestPending.submittedById,
+              ...task.assignments.map(a => a.employeeId),
+            ]),
+          )
+        : [latestPending.submittedById];
+
+    for (const recipientId of rejectRecipientIds) {
+      await enqueueNotification(tx, {
+        userId: recipientId,
+        taskId,
+        type: 'SUBMISSION_REJECTED',
+        title: 'Revisions requested',
+        body: `Revisions were requested on v${latestPending.version} for "${task.title}": ${feedback.trim()}`,
+        dedupKey: `submission-rejected:${latestPending.id}:${recipientId}`,
+        taskTitle: task.title,
+        targetScreen: 'TaskDetails',
+        sendEmail: true,
+      });
+    }
 
     const actor = await tx.user.findUnique({
       where: { id: adminId },
@@ -1625,6 +2148,10 @@ export async function listEmployeeTasks(
         submissionDeadline: true,
         progressPercent: true,
         revisionCount: true,
+        executionMode: true,
+        sourceTeamId: true,
+        sourceTeamName: true,
+        assignmentGroupId: true,
         assignments: {
           where: { isActive: true },
           select: {
@@ -1644,7 +2171,12 @@ export async function listEmployeeTasks(
   return {
     items: items.map(({ _count, ...t }) => {
       const myAssignment = t.assignments.find(a => a.employeeId === employeeId);
-      const effectiveStatus = t.status === 'CANCELLED' ? 'CANCELLED' : (myAssignment?.status ?? t.status);
+      const effectiveStatus =
+        t.status === 'CANCELLED'
+          ? 'CANCELLED'
+          : t.executionMode === 'COLLABORATIVE'
+            ? t.status
+            : (myAssignment?.status ?? t.status);
       return {
         ...formatTaskSummaryDto({ ...t, status: effectiveStatus }, now),
         status: effectiveStatus,
@@ -1680,17 +2212,27 @@ export async function getEmployeeTaskDetails(taskId: string, employeeId: string)
   }
   const myAssignment = task.assignments.find(a => a.employeeId === employeeId) ?? null;
   const effectiveStatus =
-    task.status === 'CANCELLED' ? 'CANCELLED' : (myAssignment?.status ?? task.status);
+    task.status === 'CANCELLED'
+      ? 'CANCELLED'
+      : task.executionMode === 'COLLABORATIVE'
+        ? task.status
+        : (myAssignment?.status ?? task.status);
 
-  // Confidentiality: only return this employee's own submissions
-  const mySubmissions = task.submissions.filter(s => s.submittedBy.id === employeeId);
+  // Collaborative mode shares one submission stream; Single multi-employee preserves strict confidentiality
+  const visibleSubmissions =
+    task.executionMode === 'COLLABORATIVE'
+      ? task.submissions
+      : task.submissions.filter(s => s.submittedBy.id === employeeId);
 
   return {
     ...formatTaskSummaryDto({ ...task, status: effectiveStatus }),
     status: effectiveStatus,
-    progressPercent: myAssignment?.progressPercent ?? task.progressPercent ?? 0,
+    progressPercent:
+      task.executionMode === 'COLLABORATIVE'
+        ? (task.progressPercent ?? myAssignment?.progressPercent ?? 0)
+        : (myAssignment?.progressPercent ?? task.progressPercent ?? 0),
     myAssignment,
-    submissions: mySubmissions,
+    submissions: visibleSubmissions,
   };
 }
 
@@ -1699,7 +2241,7 @@ export async function startEmployeeTask(taskId: string, employeeId: string) {
   return prisma.$transaction(async tx => {
     const assignment = await tx.taskAssignment.findFirst({
       where: { taskId, employeeId, isActive: true },
-      include: { task: { select: { id: true, status: true } } },
+      include: { task: { select: { id: true, status: true, executionMode: true } } },
     });
     if (!assignment) {
       throw new AppError(404, 'NOT_FOUND', 'Task assignment not found');
@@ -1725,6 +2267,13 @@ export async function startEmployeeTask(taskId: string, employeeId: string) {
         'INVALID_STATE_TRANSITION',
         'Concurrent task update detected',
       );
+    }
+
+    if (assignment.task.executionMode === 'COLLABORATIVE') {
+      await tx.taskAssignment.updateMany({
+        where: { taskId, status: 'NOT_STARTED', isActive: true },
+        data: { status: 'IN_PROGRESS', startedAt: now },
+      });
     }
 
     if (assignment.task.status === 'NOT_STARTED') {
@@ -1863,11 +2412,32 @@ export async function submitEmployeeWork(
       where: { taskId, employeeId, isActive: true },
       include: {
         employee: { select: { fullName: true } },
-        task: { select: { id: true, title: true, status: true, submissionDeadline: true } },
+        task: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            submissionDeadline: true,
+            executionMode: true,
+          },
+        },
       },
     });
     if (!assignment) {
       throw new AppError(404, 'NOT_FOUND', 'Task assignment not found');
+    }
+    if (assignment.task.executionMode === 'COLLABORATIVE') {
+      const leadExists = await tx.taskAssignment.findFirst({
+        where: { taskId, isActive: true, assignmentRole: 'LEAD' },
+        select: { employeeId: true },
+      });
+      if (leadExists && leadExists.employeeId !== employeeId) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Only the designated Task Lead can submit deliverables for a collaborative task',
+        );
+      }
     }
     if (assignment.task.status === 'CANCELLED') {
       throw new AppError(409, 'INVALID_STATE_TRANSITION', 'Cannot submit work for a CANCELLED task');
@@ -1912,6 +2482,17 @@ export async function submitEmployeeWork(
         progressPercent: 100,
       },
     });
+
+    if (assignment.task.executionMode === 'COLLABORATIVE') {
+      await tx.taskAssignment.updateMany({
+        where: { taskId, isActive: true },
+        data: {
+          status: 'SUBMITTED',
+          lastSubmittedAt: now,
+          progressPercent: 100,
+        },
+      });
+    }
 
     const submission = await tx.taskSubmission.create({
       data: {

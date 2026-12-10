@@ -40,7 +40,8 @@ export type SystemTaskEventType =
   | 'PRIORITY_CHANGED'
   | 'TASK_SUBMITTED'
   | 'TASK_APPROVED'
-  | 'TASK_REJECTED';
+  | 'TASK_REJECTED'
+  | 'TASK_CANCELLED';
 
 export interface SystemTaskEventMetadata {
   eventType: SystemTaskEventType;
