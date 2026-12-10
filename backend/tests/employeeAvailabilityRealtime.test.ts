@@ -195,13 +195,19 @@ describe('Employee Availability Real-Time Socket.IO & Multi-Device Presence', ()
     bobSock.on('employee:break:started', p => bobEvents.push(p));
     bobSock.on('employee:availability:updated', p => bobEvents.push(p));
 
-    // Employee connects -> Admins in Org A see ONLINE presence update for Alice
+    // Alice connects socket (app-open alone does NOT make her ONLINE)
+    const aliceSock = await connectSocket(serverUrl, aliceToken);
+
+    // Alice explicitly marks herself Online -> Admins in Org A see ONLINE presence update
     const presencePromise = waitForEvent<AvailabilityRealtimeEventPayload>(
       admin1Sock,
       'employee:presence:updated',
       ev => ev.employeeId === aliceId && ev.connectionStatus === 'ONLINE',
     );
-    const aliceSock = await connectSocket(serverUrl, aliceToken);
+    await request(app)
+      .post('/api/v1/availability/me/presence/online')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .expect(200);
     const onlineEv = await presencePromise;
     expect(onlineEv.employeeId).toBe(aliceId);
     expect(onlineEv.connectionStatus).toBe('ONLINE');
@@ -251,12 +257,24 @@ describe('Employee Availability Real-Time Socket.IO & Multi-Device Presence', ()
     expect(adminBEvents.length).toBe(0);
     expect(bobEvents.length).toBe(0);
 
+    const waitAliceLost = waitForEvent<AvailabilityRealtimeEventPayload>(
+      admin1Sock,
+      'employee:presence:updated',
+      ev => ev.employeeId === aliceId && ev.connectionStatus === 'CONNECTION_LOST',
+    );
+    aliceSock.disconnect();
+    await waitAliceLost;
+
+    // Explicit Go Offline ends session
     const waitAliceOff = waitForEvent<AvailabilityRealtimeEventPayload>(
       admin1Sock,
       'employee:presence:updated',
       ev => ev.employeeId === aliceId && ev.connectionStatus === 'OFFLINE',
     );
-    aliceSock.disconnect();
+    await request(app)
+      .post('/api/v1/availability/me/presence/offline')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .expect(200);
     await waitAliceOff;
 
     admin1Sock.disconnect();
@@ -274,6 +292,10 @@ describe('Employee Availability Real-Time Socket.IO & Multi-Device Presence', ()
       ev => ev.employeeId === aliceId && ev.connectionStatus === 'ONLINE',
     );
     const aliceDevice1 = await connectSocket(serverUrl, aliceToken);
+    await request(app)
+      .post('/api/v1/availability/me/presence/online')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .expect(200);
     await waitOnline1;
     const aliceDevice2 = await connectSocket(serverUrl, aliceToken);
     // Allow socket handshake/connection registration to settle cleanly
@@ -286,29 +308,29 @@ describe('Employee Availability Real-Time Socket.IO & Multi-Device Presence', ()
       .set('Authorization', `Bearer ${aliceToken}`)
       .send({ breakType: 'TEA_BREAK' });
 
-    const offlineEvents: AvailabilityRealtimeEventPayload[] = [];
+    const lostEvents: AvailabilityRealtimeEventPayload[] = [];
     adminSock.on('employee:presence:updated', (p: AvailabilityRealtimeEventPayload) => {
-      if (p.employeeId === aliceId && p.connectionStatus === 'OFFLINE') {
-        offlineEvents.push(p);
+      if (p.employeeId === aliceId && p.connectionStatus === 'CONNECTION_LOST') {
+        lostEvents.push(p);
       }
     });
 
-    // Disconnecting Device 1 while Device 2 remains connected must NOT mark Alice OFFLINE
+    // Disconnecting Device 1 while Device 2 remains connected must NOT mark Alice CONNECTION_LOST
     aliceDevice1.disconnect();
     await new Promise(resolve => setTimeout(resolve, 150));
     expect(realtime.presenceTracker.getActiveSocketCount(aliceId)).toBe(1);
-    expect(offlineEvents.length).toBe(0);
+    expect(lostEvents.length).toBe(0);
 
-    // Disconnecting Device 2 marks Alice OFFLINE while preserving ON_BREAK
-    const waitOffline = waitForEvent<AvailabilityRealtimeEventPayload>(
+    // Disconnecting Device 2 marks Alice CONNECTION_LOST while preserving ON_BREAK
+    const waitLost = waitForEvent<AvailabilityRealtimeEventPayload>(
       adminSock,
       'employee:presence:updated',
-      ev => ev.employeeId === aliceId && ev.connectionStatus === 'OFFLINE',
+      ev => ev.employeeId === aliceId && ev.connectionStatus === 'CONNECTION_LOST',
     );
     aliceDevice2.disconnect();
-    const offEv = await waitOffline;
-    expect(offEv.connectionStatus).toBe('OFFLINE');
-    expect(offEv.workStatus).toBe('ON_BREAK');
+    const lostEv = await waitLost;
+    expect(lostEv.connectionStatus).toBe('CONNECTION_LOST');
+    expect(lostEv.workStatus).toBe('ON_BREAK');
 
     // Simulate stale ONLINE row before restart reconciliation
     await prisma.employeeAvailability.update({
@@ -321,7 +343,7 @@ describe('Employee Availability Real-Time Socket.IO & Multi-Device Presence', ()
     const afterReconcile = await prisma.employeeAvailability.findUnique({
       where: { userId: aliceId },
     });
-    expect(afterReconcile?.connectionStatus).toBe('OFFLINE');
+    expect(afterReconcile?.connectionStatus).toBe('CONNECTION_LOST');
     expect(afterReconcile?.status).toBe('ON_BREAK');
 
     adminSock.disconnect();

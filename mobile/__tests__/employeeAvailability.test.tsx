@@ -394,8 +394,8 @@ describe('Mobile Employee Availability & Break Management — Phase 2 UI & Real-
     });
 
     const availText = collectAppText(tree);
-    expect(availText).toContain('Available');
-    expect(availText).toContain('You are currently available for work.');
+    expect(availText).toContain('Online · Available');
+    expect(availText).toContain('You are online and available for work.');
     expect(availText).toContain('Take a Break');
 
     // Offline warning when Socket.IO is disconnected
@@ -404,7 +404,7 @@ describe('Mobile Employee Availability & Break Management — Phase 2 UI & Real-
     });
     const offlineText = collectAppText(tree);
     expect(offlineText).toContain('Offline · Live connection unavailable');
-    expect(offlineText).toContain('Available (Last synced)');
+    expect(offlineText).toContain('Online · Available (Syncing)');
 
     // Switch back connected and ON_BREAK -> confirms Back to Work
     await act(async () => {
@@ -444,7 +444,7 @@ describe('Mobile Employee Availability & Break Management — Phase 2 UI & Real-
     });
 
     const breakText = collectAppText(tree);
-    expect(breakText).toContain('On Break · Lunch Break');
+    expect(breakText).toContain('Online · On Break (Lunch Break)');
     expect(breakText).toContain('02:05');
     expect(breakText).toContain('Back to Work');
 
@@ -635,7 +635,13 @@ describe('Mobile Employee Availability & Break Management — Phase 2 UI & Real-
       refetch: jest.fn(),
     } as any);
 
-    setSocketConnectionStateForTest('reconnecting');
+    jest.spyOn(hooks, 'useAdminTeams').mockReturnValue({
+      data: { teams: [] },
+    } as any);
+
+    await act(async () => {
+      setSocketConnectionStateForTest('reconnecting');
+    });
 
     const qc = makeQueryClient();
     let adminTree!: ReactTestRenderer.ReactTestRenderer;
@@ -655,7 +661,7 @@ describe('Mobile Employee Availability & Break Management — Phase 2 UI & Real-
     expect(screenText).toContain('Delayed');
     expect(screenText).toContain('Real-time updates paused · Reconnecting...');
     expect(screenText).toContain('Alice Worker');
-    expect(screenText).toContain('Offline · Last known: On Break');
+    expect(screenText).toContain('Offline · On Break');
     expect(screenText).toContain('No expected return time');
     expect(screenText).toContain('Bob Engineer');
     expect(screenText).toContain('Available');

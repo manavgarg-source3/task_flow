@@ -10,6 +10,7 @@ import { AppError } from '../../utils/errors';
 import { sendSuccess } from '../../utils/response';
 import {
   adminPerformanceFilterQuerySchema,
+  adminTeamAnalyticsQuerySchema,
   analyticsRangeQuerySchema,
   heatmapQuerySchema,
   monthlyReportQuerySchema,
@@ -23,6 +24,7 @@ import {
   getAdminOrgMonthlyReport,
   getAdminOrgStatusDistribution,
   getAdminOrgTaskTrends,
+  getAdminTeamAnalytics,
   getAdminWorkloadDistribution,
   getEmployeeOwnOrgAnalytics,
 } from './orgAnalytics.service';
@@ -363,6 +365,25 @@ export function createAnalyticsRouter(env: AppEnv): Router {
           force: req.body.force,
         });
         sendSuccess(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/admin/analytics/teams',
+    authenticateJwt,
+    requirePasswordChanged,
+    requireAdmin,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = adminTeamAnalyticsQuerySchema.safeParse(req.query);
+        if (!parsed.success) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid team analytics query');
+        }
+        const data = await getAdminTeamAnalytics(parsed.data);
+        sendSuccess(res, data);
       } catch (err) {
         next(err);
       }

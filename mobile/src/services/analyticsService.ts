@@ -4,6 +4,7 @@ import {
   AdminOrgAnalyticsSummaryResponse,
   AdminOrgMonthlyReportResponse,
   AdminOrgTrendPoint,
+  AdminTeamAnalyticsResponse,
   AdminWorkloadItem,
   AnalyticsGranularity,
   AnalyticsPreset,
@@ -257,6 +258,16 @@ export async function getAdminWorkloadDistribution(
     data: { workload: AdminWorkloadItem[] };
   }>('/admin/analytics/workload-distribution', { params: withTz(params) });
   return res.data.data.workload;
+}
+
+export async function getAdminTeamAnalytics(
+  params: AnalyticsRangeParams & { teamId?: string } = {},
+): Promise<AdminTeamAnalyticsResponse> {
+  const res = await apiClient.get<{
+    success: boolean;
+    data: AdminTeamAnalyticsResponse;
+  }>('/admin/analytics/teams', { params: withTz(params) });
+  return res.data.data;
 }
 
 export async function getAdminOrgMonthlyReport(params: {

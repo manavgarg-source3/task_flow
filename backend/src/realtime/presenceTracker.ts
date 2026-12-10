@@ -17,6 +17,8 @@ export interface PresenceTransitionResult {
     connectionStatus: ConnectionPresenceStatus;
     lastSeenAt: string | null;
     statusUpdatedAt: string;
+    sessionStartedAt: string | null;
+    lastHeartbeatAt: string | null;
     activeBreak: ActiveBreakPayload | null;
   } | null;
 }
@@ -26,11 +28,19 @@ export class PresenceTracker {
   private readonly lastDbSeenWriteAt = new Map<string, number>();
 
   async reconcileOnStartup(): Promise<number> {
-    const result = await prisma.employeeAvailability.updateMany({
-      where: { connectionStatus: 'ONLINE' },
-      data: { connectionStatus: 'OFFLINE' },
-    });
-    return result.count;
+    // Active presence sessions remain open across API restarts in CONNECTION_LOST state
+    // so reconnecting employees reconcile cleanly without creating duplicates.
+    const [sessionRes, availRes] = await Promise.all([
+      prisma.employeePresenceSession.updateMany({
+        where: { status: 'ONLINE' },
+        data: { status: 'CONNECTION_LOST' },
+      }),
+      prisma.employeeAvailability.updateMany({
+        where: { connectionStatus: 'ONLINE' },
+        data: { connectionStatus: 'CONNECTION_LOST' },
+      }),
+    ]);
+    return Math.max(sessionRes.count, availRes.count);
   }
 
   getActiveSocketCount(userId: string): number {
@@ -56,23 +66,48 @@ export class PresenceTracker {
     }
 
     await ensureEmployeeAvailability(userId);
-    const now = new Date(nowMs);
-    const updated = await prisma.employeeAvailability.update({
-      where: { userId },
-      data: {
-        connectionStatus: 'ONLINE',
-        lastSeenAt: now,
+    const activeSession = await prisma.employeePresenceSession.findFirst({
+      where: {
+        employeeId: userId,
+        status: { in: ['ONLINE', 'CONNECTION_LOST'] },
       },
-      include: {
-        activeBreak: true,
-        user: { select: { organizationId: true, fullName: true } },
-      },
+      orderBy: { startedAt: 'desc' },
     });
+
+    // App-open / socket connect alone must NOT mark an employee Online
+    // unless they have an active explicit presence session.
+    if (!activeSession) {
+      return { changed: false, snapshot: null };
+    }
+
+    const now = new Date(nowMs);
+    const wasLost = activeSession.status === 'CONNECTION_LOST';
+    const [updatedSession, updated] = await prisma.$transaction([
+      prisma.employeePresenceSession.update({
+        where: { id: activeSession.id },
+        data: {
+          status: 'ONLINE',
+          lastHeartbeatAt: now,
+        },
+      }),
+      prisma.employeeAvailability.update({
+        where: { userId },
+        data: {
+          connectionStatus: 'ONLINE',
+          activePresenceSessionId: activeSession.id,
+          lastSeenAt: now,
+        },
+        include: {
+          activeBreak: true,
+          user: { select: { organizationId: true, fullName: true } },
+        },
+      }),
+    ]);
     this.lastDbSeenWriteAt.set(userId, nowMs);
 
     return {
-      changed: wasEmpty,
-      snapshot: this.mapSnapshot(updated),
+      changed: wasEmpty || wasLost,
+      snapshot: this.mapSnapshot(updated, updatedSession),
     };
   }
 
@@ -98,14 +133,37 @@ export class PresenceTracker {
       return;
     }
 
-    this.lastDbSeenWriteAt.set(userId, nowMs);
-    await prisma.employeeAvailability.updateMany({
-      where: { userId },
-      data: {
-        connectionStatus: 'ONLINE',
-        lastSeenAt: new Date(nowMs),
+    const activeSession = await prisma.employeePresenceSession.findFirst({
+      where: {
+        employeeId: userId,
+        status: { in: ['ONLINE', 'CONNECTION_LOST'] },
       },
+      orderBy: { startedAt: 'desc' },
+      select: { id: true },
     });
+    if (!activeSession) {
+      return;
+    }
+
+    this.lastDbSeenWriteAt.set(userId, nowMs);
+    const now = new Date(nowMs);
+    await prisma.$transaction([
+      prisma.employeePresenceSession.update({
+        where: { id: activeSession.id },
+        data: {
+          status: 'ONLINE',
+          lastHeartbeatAt: now,
+        },
+      }),
+      prisma.employeeAvailability.updateMany({
+        where: { userId },
+        data: {
+          connectionStatus: 'ONLINE',
+          activePresenceSessionId: activeSession.id,
+          lastSeenAt: now,
+        },
+      }),
+    ]);
   }
 
   async unregisterConnection(
@@ -127,11 +185,14 @@ export class PresenceTracker {
     }
 
     const now = new Date();
-    const existing = await prisma.employeeAvailability.findUnique({
-      where: { userId },
-      select: { id: true },
+    const activeSession = await prisma.employeePresenceSession.findFirst({
+      where: {
+        employeeId: userId,
+        status: 'ONLINE',
+      },
+      orderBy: { startedAt: 'desc' },
     });
-    if (!existing) {
+    if (!activeSession) {
       return { changed: false, snapshot: null };
     }
 
@@ -140,21 +201,37 @@ export class PresenceTracker {
       return { changed: false, snapshot: null };
     }
 
-    const updated = await prisma.employeeAvailability.update({
-      where: { userId },
+    const [updatedSession, updated] = await prisma.$transaction([
+      prisma.employeePresenceSession.update({
+        where: { id: activeSession.id },
+        data: { status: 'CONNECTION_LOST' },
+      }),
+      prisma.employeeAvailability.update({
+        where: { userId },
+        data: {
+          connectionStatus: 'CONNECTION_LOST',
+          lastSeenAt: now,
+        },
+        include: {
+          activeBreak: true,
+          user: { select: { organizationId: true, fullName: true } },
+        },
+      }),
+    ]);
+
+    await prisma.employeeAvailabilityEvent.create({
       data: {
-        connectionStatus: 'OFFLINE',
-        lastSeenAt: now,
-      },
-      include: {
-        activeBreak: true,
-        user: { select: { organizationId: true, fullName: true } },
+        userId,
+        eventType: 'CONNECTION_LOST',
+        previousStatus: updated.status,
+        newStatus: updated.status,
+        presenceSessionId: updatedSession.id,
       },
     });
 
     return {
       changed: true,
-      snapshot: this.mapSnapshot(updated),
+      snapshot: this.mapSnapshot(updated, updatedSession),
     };
   }
 
@@ -178,26 +255,31 @@ export class PresenceTracker {
       if (sockets.size === 0) {
         this.userSockets.delete(userId);
         if (evictedAny) {
-          const updated = await prisma.employeeAvailability.findUnique({
-            where: { userId },
-            include: {
-              activeBreak: true,
-              user: { select: { organizationId: true, fullName: true, role: true } },
-            },
+          const activeSession = await prisma.employeePresenceSession.findFirst({
+            where: { employeeId: userId, status: 'ONLINE' },
+            orderBy: { startedAt: 'desc' },
           });
-          if (updated && updated.user.role === 'EMPLOYEE') {
-            const offlineRow = await prisma.employeeAvailability.update({
-              where: { userId },
-              data: {
-                connectionStatus: 'OFFLINE',
-                lastSeenAt: new Date(),
-              },
-              include: {
-                activeBreak: true,
-                user: { select: { organizationId: true, fullName: true } },
-              },
-            });
-            evictedSnapshots.push(this.mapSnapshot(offlineRow));
+          if (activeSession) {
+            const [updatedSession, lostRow] = await prisma.$transaction([
+              prisma.employeePresenceSession.update({
+                where: { id: activeSession.id },
+                data: { status: 'CONNECTION_LOST' },
+              }),
+              prisma.employeeAvailability.update({
+                where: { userId },
+                data: {
+                  connectionStatus: 'CONNECTION_LOST',
+                  lastSeenAt: new Date(),
+                },
+                include: {
+                  activeBreak: true,
+                  user: { select: { organizationId: true, fullName: true, role: true } },
+                },
+              }),
+            ]);
+            if (lostRow.user.role === 'EMPLOYEE') {
+              evictedSnapshots.push(this.mapSnapshot(lostRow, updatedSession));
+            }
           }
         }
       }
@@ -206,24 +288,27 @@ export class PresenceTracker {
     return evictedSnapshots;
   }
 
-  private mapSnapshot(row: {
-    userId: string;
-    status: AvailabilityStatus;
-    connectionStatus: ConnectionPresenceStatus;
-    lastSeenAt: Date | null;
-    statusUpdatedAt: Date;
-    activeBreak: {
-      id: string;
-      breakType: 'LUNCH' | 'TEA_BREAK' | 'PERSONAL' | 'OTHER';
-      startedAt: Date;
-      expectedReturnAt: Date | null;
-      status: 'ACTIVE' | 'COMPLETED';
-    } | null;
-    user: {
-      organizationId: string;
-      fullName: string;
-    };
-  }): NonNullable<PresenceTransitionResult['snapshot']> {
+  private mapSnapshot(
+    row: {
+      userId: string;
+      status: AvailabilityStatus;
+      connectionStatus: ConnectionPresenceStatus;
+      lastSeenAt: Date | null;
+      statusUpdatedAt: Date;
+      activeBreak: {
+        id: string;
+        breakType: 'LUNCH' | 'TEA_BREAK' | 'PERSONAL' | 'OTHER';
+        startedAt: Date;
+        expectedReturnAt: Date | null;
+        status: 'ACTIVE' | 'COMPLETED';
+      } | null;
+      user: {
+        organizationId: string;
+        fullName: string;
+      };
+    },
+    session?: { startedAt: Date; lastHeartbeatAt: Date } | null,
+  ): NonNullable<PresenceTransitionResult['snapshot']> {
     const activeBreak =
       row.status === 'ON_BREAK' &&
       row.activeBreak &&
@@ -247,6 +332,8 @@ export class PresenceTracker {
       connectionStatus: row.connectionStatus,
       lastSeenAt: row.lastSeenAt ? row.lastSeenAt.toISOString() : null,
       statusUpdatedAt: row.statusUpdatedAt.toISOString(),
+      sessionStartedAt: session ? session.startedAt.toISOString() : null,
+      lastHeartbeatAt: session ? session.lastHeartbeatAt.toISOString() : null,
       activeBreak,
     };
   }

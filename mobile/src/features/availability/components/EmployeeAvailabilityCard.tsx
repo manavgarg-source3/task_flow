@@ -18,6 +18,8 @@ import {
 import { AppButton, AppCard, AppText, ConfirmModal } from '../../../components';
 import {
   useBackToWork,
+  useGoOfflineMutation,
+  useGoOnlineMutation,
   useMarkAvailable,
   useMyAvailability,
   useStartBreak,
@@ -27,8 +29,10 @@ import { colors, radius, spacing, touchTarget } from '../../../theme';
 import { BreakType } from '../../../types/domain';
 import {
   formatClockTime,
+  formatCombinedPresenceLabel,
   formatDurationSeconds,
   getBreakTypeIconComponent,
+  getPresenceVisual,
   getWorkStatusVisual,
 } from '../utils/availabilityUi';
 import { TakeBreakModal } from './TakeBreakModal';
@@ -44,15 +48,21 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
   const markAvailableMutation = useMarkAvailable();
   const startBreakMutation = useStartBreak();
   const backToWorkMutation = useBackToWork();
+  const goOnlineMutation = useGoOnlineMutation();
+  const goOfflineMutation = useGoOfflineMutation();
   const socketState = useSocketConnectionState();
 
   const [breakModalVisible, setBreakModalVisible] = useState(false);
   const [returnConfirmVisible, setReturnConfirmVisible] = useState(false);
+  const [goOnlineConfirmVisible, setGoOnlineConfirmVisible] = useState(false);
+  const [goOfflineConfirmVisible, setGoOfflineConfirmVisible] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const workStatus = data?.availability.workStatus ?? 'UNCONFIRMED';
+  const serverPresence = data?.availability.connectionStatus ?? 'OFFLINE';
+  const sessionStartedAt = data?.availability.sessionStartedAt ?? null;
   const activeBreak = data?.activeBreak ?? null;
   const isOffline = socketState === 'disconnected' || socketState === 'reconnecting';
 
@@ -99,34 +109,68 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
   const isBusy =
     markAvailableMutation.isPending ||
     startBreakMutation.isPending ||
-    backToWorkMutation.isPending;
+    backToWorkMutation.isPending ||
+    goOnlineMutation.isPending ||
+    goOfflineMutation.isPending;
 
   const statusMeta = useMemo(() => {
-    const base = getWorkStatusVisual(workStatus);
-    if (workStatus === 'AVAILABLE') {
+    const combinedLabel = formatCombinedPresenceLabel(serverPresence, workStatus);
+    if (serverPresence === 'OFFLINE') {
+      const pVis = getPresenceVisual('OFFLINE');
       return {
-        ...base,
-        badgeLabel: isOffline ? 'Available (Last synced)' : 'Available',
-        helper: isOffline
-          ? 'Connection lost — showing your last confirmed status.'
-          : 'You are currently available for work.',
+        dotColor: pVis.dotColor,
+        bg: colors.statusNotStartedBg,
+        border: colors.statusNotStartedBorder,
+        textColor: pVis.textColor,
+        badgeLabel: combinedLabel,
+        helper: 'Tap Go Online when you start work.',
       };
     }
+    if (serverPresence === 'CONNECTION_LOST') {
+      const pVis = getPresenceVisual('CONNECTION_LOST');
+      return {
+        dotColor: pVis.dotColor,
+        bg: colors.statusBreakBg,
+        border: colors.statusBreakBorder,
+        textColor: pVis.textColor,
+        badgeLabel: combinedLabel,
+        helper: 'Connection lost — will sync automatically once reconnected.',
+      };
+    }
+
+    const base = getWorkStatusVisual(workStatus);
     if (workStatus === 'ON_BREAK') {
       return {
         ...base,
         badgeLabel: activeBreak?.breakTypeLabel
-          ? `On Break · ${activeBreak.breakTypeLabel}`
-          : 'On Break',
-        helper: 'Tap Back to Work when you resume duties.',
+          ? `Online · On Break (${activeBreak.breakTypeLabel})`
+          : combinedLabel,
+        helper: sessionStartedAt
+          ? `Online since ${formatClockTime(sessionStartedAt)} · Tap Back to Work when you resume.`
+          : 'Tap Back to Work when you resume duties.',
+      };
+    }
+    if (workStatus === 'AVAILABLE') {
+      return {
+        ...base,
+        badgeLabel: isOffline ? `${combinedLabel} (Syncing)` : combinedLabel,
+        helper: sessionStartedAt
+          ? `Online since ${formatClockTime(sessionStartedAt)} · You are available for work.`
+          : 'You are online and available for work.',
       };
     }
     return {
       ...base,
-      badgeLabel: 'Status Not Confirmed',
-      helper: 'Confirm your availability when you are ready for work.',
+      badgeLabel: combinedLabel,
+      helper: 'You are online. Confirm availability or take a break.',
     };
-  }, [workStatus, isOffline, activeBreak?.breakTypeLabel]);
+  }, [
+    serverPresence,
+    workStatus,
+    isOffline,
+    activeBreak?.breakTypeLabel,
+    sessionStartedAt,
+  ]);
 
   const ActiveBreakIcon = getBreakTypeIconComponent(activeBreak?.breakType);
 
@@ -174,6 +218,36 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : 'Unable to end break.',
+      );
+    }
+  };
+
+  const handleConfirmGoOnline = async () => {
+    if (isBusy) return;
+    setGoOnlineConfirmVisible(false);
+    setActionError(null);
+    setSuccessMessage(null);
+    try {
+      await goOnlineMutation.mutateAsync();
+      setSuccessMessage('You are now Online.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to go online.',
+      );
+    }
+  };
+
+  const handleConfirmGoOffline = async () => {
+    if (isBusy) return;
+    setGoOfflineConfirmVisible(false);
+    setActionError(null);
+    setSuccessMessage(null);
+    try {
+      await goOfflineMutation.mutateAsync();
+      setSuccessMessage('You are now Offline.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to go offline.',
       );
     }
   };
@@ -330,54 +404,79 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
           ) : null}
 
           <View style={styles.actionsRow}>
-            {workStatus === 'UNCONFIRMED' ? (
+            {serverPresence === 'OFFLINE' ? (
               <AppButton
-                label="Mark Available"
+                label="Go Online"
                 variant="primary"
-                loading={markAvailableMutation.isPending}
+                loading={goOnlineMutation.isPending}
                 disabled={isBusy}
-                onPress={() => {
-                  handleMarkAvailable().catch(() => {});
-                }}
+                onPress={() => setGoOnlineConfirmVisible(true)}
                 leftIcon={<Play size={14} color={colors.surface} strokeWidth={2} />}
                 style={styles.flexBtn}
               />
-            ) : null}
-
-            {workStatus !== 'ON_BREAK' ? (
-              <AppButton
-                label="Take a Break"
-                variant={workStatus === 'UNCONFIRMED' ? 'secondary' : 'primary'}
-                disabled={isBusy}
-                onPress={() => {
-                  setActionError(null);
-                  setBreakModalVisible(true);
-                }}
-                leftIcon={
-                  <Coffee
-                    size={14}
-                    color={
-                      workStatus === 'UNCONFIRMED'
-                        ? colors.textPrimary
-                        : colors.surface
-                    }
-                    strokeWidth={2}
-                  />
-                }
-                style={styles.flexBtn}
-              />
             ) : (
-              <AppButton
-                label="Back to Work"
-                variant="primary"
-                loading={backToWorkMutation.isPending}
-                disabled={isBusy}
-                onPress={() => setReturnConfirmVisible(true)}
-                leftIcon={
-                  <RotateCcw size={14} color={colors.surface} strokeWidth={2} />
-                }
-                style={styles.flexBtn}
-              />
+              <>
+                {workStatus === 'UNCONFIRMED' ? (
+                  <AppButton
+                    label="Mark Available"
+                    variant="primary"
+                    loading={markAvailableMutation.isPending}
+                    disabled={isBusy}
+                    onPress={() => {
+                      handleMarkAvailable().catch(() => {});
+                    }}
+                    leftIcon={
+                      <Play size={14} color={colors.surface} strokeWidth={2} />
+                    }
+                    style={styles.flexBtn}
+                  />
+                ) : null}
+
+                {workStatus !== 'ON_BREAK' ? (
+                  <AppButton
+                    label="Take a Break"
+                    variant={workStatus === 'UNCONFIRMED' ? 'secondary' : 'primary'}
+                    disabled={isBusy}
+                    onPress={() => {
+                      setActionError(null);
+                      setBreakModalVisible(true);
+                    }}
+                    leftIcon={
+                      <Coffee
+                        size={14}
+                        color={
+                          workStatus === 'UNCONFIRMED'
+                            ? colors.textPrimary
+                            : colors.surface
+                        }
+                        strokeWidth={2}
+                      />
+                    }
+                    style={styles.flexBtn}
+                  />
+                ) : (
+                  <AppButton
+                    label="Back to Work"
+                    variant="primary"
+                    loading={backToWorkMutation.isPending}
+                    disabled={isBusy}
+                    onPress={() => setReturnConfirmVisible(true)}
+                    leftIcon={
+                      <RotateCcw size={14} color={colors.surface} strokeWidth={2} />
+                    }
+                    style={styles.flexBtn}
+                  />
+                )}
+
+                <AppButton
+                  label="Go Offline"
+                  variant="secondary"
+                  loading={goOfflineMutation.isPending}
+                  disabled={isBusy}
+                  onPress={() => setGoOfflineConfirmVisible(true)}
+                  style={styles.flexBtn}
+                />
+              </>
             )}
           </View>
         </>
@@ -404,6 +503,29 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
           handleConfirmBackToWork().catch(() => {});
         }}
         onCancel={() => setReturnConfirmVisible(false)}
+      />
+
+      <ConfirmModal
+        visible={goOnlineConfirmVisible}
+        title="Go Online?"
+        message="Start your live work presence session and mark yourself Online."
+        confirmLabel="Go Online"
+        onConfirm={() => {
+          handleConfirmGoOnline().catch(() => {});
+        }}
+        onCancel={() => setGoOnlineConfirmVisible(false)}
+      />
+
+      <ConfirmModal
+        visible={goOfflineConfirmVisible}
+        title="Go Offline?"
+        message="This will end your current live work presence session."
+        confirmLabel="Go Offline"
+        destructive
+        onConfirm={() => {
+          handleConfirmGoOffline().catch(() => {});
+        }}
+        onCancel={() => setGoOfflineConfirmVisible(false)}
       />
     </AppCard>
   );

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const breakTypeValues = ['LUNCH', 'TEA_BREAK', 'PERSONAL', 'OTHER'] as const;
 export const availabilityStatusValues = ['UNCONFIRMED', 'AVAILABLE', 'ON_BREAK'] as const;
-export const presenceStatusValues = ['ONLINE', 'OFFLINE'] as const;
+export const presenceStatusValues = ['ONLINE', 'OFFLINE', 'CONNECTION_LOST'] as const;
 
 export const startBreakSchema = z.object({
   breakType: z.enum(breakTypeValues, {
@@ -28,6 +28,7 @@ export const breakHistoryQuerySchema = z.object({
 export const adminAvailabilityQuerySchema = z.object({
   status: z.enum(availabilityStatusValues).optional(),
   presence: z.enum(presenceStatusValues).optional(),
+  teamId: z.string().uuid().optional(),
   includeInactive: z
     .enum(['true', 'false'])
     .optional()

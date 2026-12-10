@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   AppState,
   FlatList,
+  Pressable,
+  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
@@ -18,22 +20,32 @@ import {
   FilterChips,
   SearchInput,
 } from '../../../components';
-import { useAdminAvailabilityList } from '../../../services/hooks';
+import {
+  useAdminAvailabilityList,
+  useAdminTeams,
+} from '../../../services/hooks';
 import { useSocketConnectionState } from '../../../services/socketClient';
 import { colors, radius, spacing } from '../../../theme';
 import {
   formatClockTime,
+  formatCombinedPresenceLabel,
   formatDurationSeconds,
   getBreakTypeIconComponent,
   getPresenceVisual,
   getWorkStatusVisual,
 } from '../utils/availabilityUi';
 
-type AvailabilityFilterKey = 'ALL' | 'AVAILABLE' | 'ON_BREAK' | 'OFFLINE';
+type AvailabilityFilterKey =
+  | 'ALL'
+  | 'ONLINE'
+  | 'OFFLINE'
+  | 'AVAILABLE'
+  | 'ON_BREAK';
 
 export const AdminAvailabilityScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const [filter, setFilter] = useState<AvailabilityFilterKey>('ALL');
+  const [teamFilter, setTeamFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -42,7 +54,9 @@ export const AdminAvailabilityScreen: React.FC = () => {
     socketState === 'disconnected' || socketState === 'reconnecting';
 
   const { data, isLoading, isError, isRefetching, refetch } =
-    useAdminAvailabilityList();
+    useAdminAvailabilityList(teamFilter !== 'ALL' ? { teamId: teamFilter } : {});
+  const { data: teamsData } = useAdminTeams({ status: 'ACTIVE', limit: 100 });
+  const activeTeams = useMemo(() => teamsData?.teams ?? [], [teamsData?.teams]);
 
   const employees = useMemo(() => data?.employees ?? [], [data?.employees]);
   const summary = data?.summary;
@@ -68,9 +82,10 @@ export const AdminAvailabilityScreen: React.FC = () => {
   const filterOptions = useMemo(
     () => [
       { key: 'ALL' as const, label: 'All', count: summary?.totalEmployees },
+      { key: 'ONLINE' as const, label: 'Online', count: summary?.onlineCount },
+      { key: 'OFFLINE' as const, label: 'Offline', count: summary?.offlineCount },
       { key: 'AVAILABLE' as const, label: 'Available', count: summary?.availableCount },
       { key: 'ON_BREAK' as const, label: 'On Break', count: summary?.onBreakCount },
-      { key: 'OFFLINE' as const, label: 'Offline', count: summary?.offlineCount },
     ],
     [summary],
   );
@@ -78,16 +93,24 @@ export const AdminAvailabilityScreen: React.FC = () => {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return employees.filter(emp => {
+      if (filter === 'ONLINE' && emp.connectionStatus !== 'ONLINE') return false;
+      if (filter === 'OFFLINE' && emp.connectionStatus !== 'OFFLINE') return false;
       if (filter === 'AVAILABLE' && emp.workStatus !== 'AVAILABLE') return false;
       if (filter === 'ON_BREAK' && emp.workStatus !== 'ON_BREAK') return false;
-      if (filter === 'OFFLINE' && emp.connectionStatus !== 'OFFLINE') return false;
+      if (
+        teamFilter !== 'ALL' &&
+        emp.teams &&
+        !emp.teams.some(t => t.id === teamFilter)
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         emp.fullName.toLowerCase().includes(q) ||
         (emp.jobTitle ?? '').toLowerCase().includes(q)
       );
     });
-  }, [employees, filter, search]);
+  }, [employees, filter, teamFilter, search]);
 
   const emptyStateCopy = useMemo(() => {
     if (search.trim().length > 0) {
@@ -128,6 +151,14 @@ export const AdminAvailabilityScreen: React.FC = () => {
               </AppText>
               <AppText variant="micro" color="textSecondary">
                 Total
+              </AppText>
+            </View>
+            <View style={styles.summaryItem}>
+              <AppText variant="h2" color="success" tabularNums>
+                {summary.onlineCount}
+              </AppText>
+              <AppText variant="micro" color="textSecondary">
+                Online
               </AppText>
             </View>
             <View style={styles.summaryItem}>
@@ -188,6 +219,56 @@ export const AdminAvailabilityScreen: React.FC = () => {
           placeholder="Search employee name or role..."
         />
         <FilterChips options={filterOptions} selected={filter} onSelect={setFilter} />
+        {activeTeams.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              <Pressable
+                onPress={() => setTeamFilter('ALL')}
+                style={{
+                  paddingHorizontal: spacing.sm,
+                  paddingVertical: 5,
+                  borderRadius: radius.full,
+                  backgroundColor:
+                    teamFilter === 'ALL' ? colors.accentPrimary : colors.surface,
+                  borderWidth: 1,
+                  borderColor:
+                    teamFilter === 'ALL' ? colors.accentPrimary : colors.border,
+                }}>
+                <AppText
+                  variant="micro"
+                  style={{
+                    color: teamFilter === 'ALL' ? colors.surface : colors.textSecondary,
+                  }}>
+                  All Teams
+                </AppText>
+              </Pressable>
+              {activeTeams.map(t => {
+                const selected = teamFilter === t.id;
+                return (
+                  <Pressable
+                    key={t.id}
+                    onPress={() => setTeamFilter(t.id)}
+                    style={{
+                      paddingHorizontal: spacing.sm,
+                      paddingVertical: 5,
+                      borderRadius: radius.full,
+                      backgroundColor: selected ? colors.accentPrimary : colors.surface,
+                      borderWidth: 1,
+                      borderColor: selected ? colors.accentPrimary : colors.border,
+                    }}>
+                    <AppText
+                      variant="micro"
+                      style={{
+                        color: selected ? colors.surface : colors.textSecondary,
+                      }}>
+                      {t.name}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </ScrollView>
+        ) : null}
       </View>
 
       {isLoading ? (
@@ -308,7 +389,10 @@ export const AdminAvailabilityScreen: React.FC = () => {
                         ]}
                       />
                       <AppText variant="micro" color="textSecondary">
-                        Offline · Last known: {workMeta.label}
+                        {formatCombinedPresenceLabel(
+                          item.connectionStatus,
+                          item.workStatus,
+                        )}
                       </AppText>
                     </View>
                   ) : (
@@ -328,12 +412,21 @@ export const AdminAvailabilityScreen: React.FC = () => {
                       />
                       <AppText variant="micro" style={{ color: workMeta.textColor }}>
                         {item.workStatus === 'ON_BREAK' && item.activeBreak
-                          ? `On Break · ${item.activeBreak.breakTypeLabel}`
-                          : workMeta.label}
+                          ? `${presenceMeta.label} · On Break (${item.activeBreak.breakTypeLabel})`
+                          : formatCombinedPresenceLabel(
+                              item.connectionStatus,
+                              item.workStatus,
+                            )}
                       </AppText>
                     </View>
                   )}
                 </View>
+
+                {item.teams && item.teams.length > 0 ? (
+                  <AppText variant="micro" color="textSecondary">
+                    Teams: {item.teams.map(t => t.name).join(', ')}
+                  </AppText>
+                ) : null}
 
                 {item.workStatus === 'ON_BREAK' && item.activeBreak ? (
                   <View style={styles.breakBox}>
@@ -377,9 +470,16 @@ export const AdminAvailabilityScreen: React.FC = () => {
                   </View>
                 ) : null}
 
-                {isEmpOffline && item.lastSeenAt ? (
+                {item.sessionStartedAt || item.lastHeartbeatAt || item.lastSeenAt ? (
                   <AppText variant="micro" color="textSecondary">
-                    Last seen at {formatClockTime(item.lastSeenAt)}
+                    {item.sessionStartedAt
+                      ? `Online since ${formatClockTime(item.sessionStartedAt)}`
+                      : 'Offline'}
+                    {item.lastHeartbeatAt || item.lastSeenAt
+                      ? ` · Updated ${formatClockTime(
+                          (item.lastHeartbeatAt ?? item.lastSeenAt)!,
+                        )}`
+                      : ''}
                   </AppText>
                 ) : null}
               </AppCard>

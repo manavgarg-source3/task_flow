@@ -3,6 +3,7 @@ import {
   AvailabilityStatus,
   BreakType,
   ConnectionPresenceStatus,
+  PresenceEndReason,
   Prisma,
 } from '@prisma/client';
 import { prisma } from '../../database/prisma';
@@ -145,25 +146,500 @@ export async function ensureEmployeeAvailability(userId: string) {
 }
 
 export async function getMyAvailability(userId: string) {
-  const availability = await ensureEmployeeAvailability(userId);
+  const availability = await prisma.employeeAvailability.findUnique({
+    where: { userId },
+    include: {
+      activeBreak: true,
+      activePresenceSession: true,
+    },
+  });
+  const ensured = availability ?? (await ensureEmployeeAvailability(userId));
   const activeBreak = serializeActiveBreak(
-    availability.activeBreak && availability.activeBreak.status === 'ACTIVE'
-      ? availability.activeBreak
+    ensured.activeBreak && ensured.activeBreak.status === 'ACTIVE'
+      ? ensured.activeBreak
       : null,
   );
+  const activeSession =
+    availability?.activePresenceSession &&
+    availability.activePresenceSession.status !== 'ENDED'
+      ? availability.activePresenceSession
+      : null;
+  const recordedOnlineSeconds = activeSession
+    ? Math.max(
+        0,
+        Math.floor((Date.now() - activeSession.startedAt.getTime()) / 1000),
+      )
+    : 0;
 
   return {
     availability: {
-      userId: availability.userId,
-      workStatus: availability.status,
-      connectionStatus: availability.connectionStatus,
-      lastSeenAt: availability.lastSeenAt
-        ? availability.lastSeenAt.toISOString()
+      userId: ensured.userId,
+      workStatus: ensured.status,
+      connectionStatus: ensured.connectionStatus,
+      lastSeenAt: ensured.lastSeenAt
+        ? ensured.lastSeenAt.toISOString()
         : null,
-      statusUpdatedAt: availability.statusUpdatedAt.toISOString(),
+      statusUpdatedAt: ensured.statusUpdatedAt.toISOString(),
+      sessionStartedAt: activeSession
+        ? activeSession.startedAt.toISOString()
+        : null,
+      lastHeartbeatAt: activeSession
+        ? activeSession.lastHeartbeatAt.toISOString()
+        : null,
+      recordedOnlineSeconds,
     },
     activeBreak,
   };
+}
+
+export async function goEmployeeOnline(userId: string) {
+  const now = new Date();
+
+  const result = await prisma.$transaction(async tx => {
+    await ensureAvailabilityInTx(tx, userId);
+
+    await tx.$queryRaw`
+      SELECT "id" FROM "EmployeeAvailability"
+      WHERE "userId" = ${userId}::uuid
+      FOR UPDATE
+    `;
+
+    const current = await tx.employeeAvailability.findUniqueOrThrow({
+      where: { userId },
+      include: {
+        activeBreak: true,
+        user: { select: { organizationId: true, fullName: true, isActive: true } },
+      },
+    });
+
+    if (!current.user.isActive) {
+      throw new AppError(403, 'FORBIDDEN', 'Deactivated accounts cannot go online');
+    }
+
+    const existingSession = await tx.employeePresenceSession.findFirst({
+      where: {
+        employeeId: userId,
+        status: { in: ['ONLINE', 'CONNECTION_LOST'] },
+      },
+      orderBy: { startedAt: 'desc' },
+    });
+
+    const reconciled = Boolean(existingSession);
+    const session = existingSession
+      ? await tx.employeePresenceSession.update({
+          where: { id: existingSession.id },
+          data: {
+            status: 'ONLINE',
+            lastHeartbeatAt: now,
+          },
+        })
+      : await tx.employeePresenceSession.create({
+          data: {
+            employeeId: userId,
+            startedAt: now,
+            lastHeartbeatAt: now,
+            status: 'ONLINE',
+          },
+        });
+
+    const nextWorkStatus: AvailabilityStatus =
+      current.status === 'UNCONFIRMED' ? 'AVAILABLE' : current.status;
+    const workStatusChanged = nextWorkStatus !== current.status;
+    const presenceChanged = current.connectionStatus !== 'ONLINE';
+
+    const updated = await tx.employeeAvailability.update({
+      where: { userId },
+      data: {
+        status: nextWorkStatus,
+        connectionStatus: 'ONLINE',
+        activePresenceSessionId: session.id,
+        lastSeenAt: now,
+        ...(workStatusChanged ? { statusUpdatedAt: now } : {}),
+      },
+      include: {
+        activeBreak: true,
+        user: { select: { organizationId: true, fullName: true } },
+      },
+    });
+
+    if (workStatusChanged) {
+      await tx.employeeAvailabilityEvent.create({
+        data: {
+          userId,
+          eventType: 'MARKED_AVAILABLE',
+          previousStatus: current.status,
+          newStatus: nextWorkStatus,
+          presenceSessionId: session.id,
+        },
+      });
+    }
+
+    if (!reconciled || presenceChanged) {
+      await tx.employeeAvailabilityEvent.create({
+        data: {
+          userId,
+          eventType: 'WENT_ONLINE',
+          previousStatus: current.status,
+          newStatus: nextWorkStatus,
+          presenceSessionId: session.id,
+          metadata: { reconciled },
+        },
+      });
+    }
+
+    return {
+      updated,
+      session,
+      reconciled,
+      workStatusChanged,
+      presenceChanged,
+    };
+  });
+
+  const activeBreak =
+    result.updated.status === 'ON_BREAK' &&
+    result.updated.activeBreak &&
+    result.updated.activeBreak.status === 'ACTIVE'
+      ? serializeActiveBreak(result.updated.activeBreak)
+      : null;
+
+  const eventPayload = {
+    organizationId: result.updated.user.organizationId,
+    employeeId: userId,
+    employeeName: result.updated.user.fullName,
+    workStatus: result.updated.status,
+    connectionStatus: result.updated.connectionStatus,
+    lastSeenAt: result.updated.lastSeenAt
+      ? result.updated.lastSeenAt.toISOString()
+      : null,
+    statusUpdatedAt: result.updated.statusUpdatedAt.toISOString(),
+    sessionStartedAt: result.session.startedAt.toISOString(),
+    lastHeartbeatAt: result.session.lastHeartbeatAt.toISOString(),
+    activeBreak,
+  };
+
+  if (result.presenceChanged || !result.reconciled) {
+    publishAvailabilityRealtimeEvent('employee:presence:updated', eventPayload);
+  }
+  if (result.workStatusChanged) {
+    publishAvailabilityRealtimeEvent('employee:availability:updated', eventPayload);
+  }
+
+  return {
+    reconciled: result.reconciled,
+    availability: {
+      userId: result.updated.userId,
+      workStatus: result.updated.status,
+      connectionStatus: result.updated.connectionStatus,
+      lastSeenAt: result.updated.lastSeenAt
+        ? result.updated.lastSeenAt.toISOString()
+        : null,
+      statusUpdatedAt: result.updated.statusUpdatedAt.toISOString(),
+      sessionStartedAt: result.session.startedAt.toISOString(),
+      lastHeartbeatAt: result.session.lastHeartbeatAt.toISOString(),
+      recordedOnlineSeconds: Math.max(
+        0,
+        Math.floor((Date.now() - result.session.startedAt.getTime()) / 1000),
+      ),
+    },
+    activeBreak,
+  };
+}
+
+export async function goEmployeeOffline(
+  userId: string,
+  endReason: PresenceEndReason = 'EXPLICIT_OFFLINE',
+) {
+  const now = new Date();
+
+  const result = await prisma.$transaction(async tx => {
+    await ensureAvailabilityInTx(tx, userId);
+
+    await tx.$queryRaw`
+      SELECT "id" FROM "EmployeeAvailability"
+      WHERE "userId" = ${userId}::uuid
+      FOR UPDATE
+    `;
+
+    const current = await tx.employeeAvailability.findUniqueOrThrow({
+      where: { userId },
+      include: {
+        activeBreak: true,
+        user: { select: { organizationId: true, fullName: true } },
+      },
+    });
+
+    const activeSessions = await tx.employeePresenceSession.findMany({
+      where: {
+        employeeId: userId,
+        status: { in: ['ONLINE', 'CONNECTION_LOST'] },
+      },
+      orderBy: { startedAt: 'desc' },
+    });
+
+    if (activeSessions.length === 0 && current.connectionStatus === 'OFFLINE') {
+      return {
+        updated: current,
+        closedSession: null,
+        changed: false,
+      };
+    }
+
+    for (const sess of activeSessions) {
+      await tx.employeePresenceSession.update({
+        where: { id: sess.id },
+        data: {
+          status: 'ENDED',
+          endedAt: now,
+          endReason,
+        },
+      });
+    }
+
+    const updated = await tx.employeeAvailability.update({
+      where: { userId },
+      data: {
+        connectionStatus: 'OFFLINE',
+        activePresenceSessionId: null,
+        lastSeenAt: now,
+      },
+      include: {
+        activeBreak: true,
+        user: { select: { organizationId: true, fullName: true } },
+      },
+    });
+
+    const closedSession = activeSessions[0] ?? null;
+    await tx.employeeAvailabilityEvent.create({
+      data: {
+        userId,
+        eventType: endReason === 'STALE_EXPIRED' ? 'SESSION_EXPIRED' : 'WENT_OFFLINE',
+        previousStatus: current.status,
+        newStatus: current.status,
+        presenceSessionId: closedSession?.id ?? null,
+        metadata: { endReason },
+      },
+    });
+
+    return {
+      updated,
+      closedSession,
+      changed: true,
+    };
+  });
+
+  if (result.changed) {
+    const activeBreak =
+      result.updated.status === 'ON_BREAK' &&
+      result.updated.activeBreak &&
+      result.updated.activeBreak.status === 'ACTIVE'
+        ? serializeActiveBreak(result.updated.activeBreak)
+        : null;
+
+    publishAvailabilityRealtimeEvent('employee:presence:updated', {
+      organizationId: result.updated.user.organizationId,
+      employeeId: userId,
+      employeeName: result.updated.user.fullName,
+      workStatus: result.updated.status,
+      connectionStatus: result.updated.connectionStatus,
+      lastSeenAt: result.updated.lastSeenAt
+        ? result.updated.lastSeenAt.toISOString()
+        : null,
+      statusUpdatedAt: result.updated.statusUpdatedAt.toISOString(),
+      sessionStartedAt: null,
+      lastHeartbeatAt: null,
+      activeBreak,
+    });
+  }
+
+  return {
+    changed: result.changed,
+    availability: {
+      userId: result.updated.userId,
+      workStatus: result.updated.status,
+      connectionStatus: result.updated.connectionStatus,
+      lastSeenAt: result.updated.lastSeenAt
+        ? result.updated.lastSeenAt.toISOString()
+        : null,
+      statusUpdatedAt: result.updated.statusUpdatedAt.toISOString(),
+      sessionStartedAt: null,
+      lastHeartbeatAt: null,
+      recordedOnlineSeconds: 0,
+    },
+  };
+}
+
+export async function recordEmployeePresenceHeartbeat(userId: string) {
+  const now = new Date();
+  const active = await prisma.employeePresenceSession.findFirst({
+    where: {
+      employeeId: userId,
+      status: { in: ['ONLINE', 'CONNECTION_LOST'] },
+    },
+    orderBy: { startedAt: 'desc' },
+  });
+
+  if (!active) {
+    const snapshot = await getMyAvailability(userId);
+    return {
+      active: false,
+      ...snapshot,
+    };
+  }
+
+  const wasLost = active.status === 'CONNECTION_LOST';
+  const [updatedSession, updatedAvail] = await prisma.$transaction([
+    prisma.employeePresenceSession.update({
+      where: { id: active.id },
+      data: {
+        status: 'ONLINE',
+        lastHeartbeatAt: now,
+      },
+    }),
+    prisma.employeeAvailability.update({
+      where: { userId },
+      data: {
+        connectionStatus: 'ONLINE',
+        activePresenceSessionId: active.id,
+        lastSeenAt: now,
+      },
+      include: {
+        activeBreak: true,
+        user: { select: { organizationId: true, fullName: true } },
+      },
+    }),
+  ]);
+
+  const activeBreak =
+    updatedAvail.status === 'ON_BREAK' &&
+    updatedAvail.activeBreak &&
+    updatedAvail.activeBreak.status === 'ACTIVE'
+      ? serializeActiveBreak(updatedAvail.activeBreak)
+      : null;
+
+  if (wasLost) {
+    publishAvailabilityRealtimeEvent('employee:presence:updated', {
+      organizationId: updatedAvail.user.organizationId,
+      employeeId: userId,
+      employeeName: updatedAvail.user.fullName,
+      workStatus: updatedAvail.status,
+      connectionStatus: updatedAvail.connectionStatus,
+      lastSeenAt: updatedAvail.lastSeenAt
+        ? updatedAvail.lastSeenAt.toISOString()
+        : null,
+      statusUpdatedAt: updatedAvail.statusUpdatedAt.toISOString(),
+      sessionStartedAt: updatedSession.startedAt.toISOString(),
+      lastHeartbeatAt: updatedSession.lastHeartbeatAt.toISOString(),
+      activeBreak,
+    });
+  }
+
+  return {
+    active: true,
+    availability: {
+      userId: updatedAvail.userId,
+      workStatus: updatedAvail.status,
+      connectionStatus: updatedAvail.connectionStatus,
+      lastSeenAt: updatedAvail.lastSeenAt
+        ? updatedAvail.lastSeenAt.toISOString()
+        : null,
+      statusUpdatedAt: updatedAvail.statusUpdatedAt.toISOString(),
+      sessionStartedAt: updatedSession.startedAt.toISOString(),
+      lastHeartbeatAt: updatedSession.lastHeartbeatAt.toISOString(),
+      recordedOnlineSeconds: Math.max(
+        0,
+        Math.floor((now.getTime() - updatedSession.startedAt.getTime()) / 1000),
+      ),
+    },
+    activeBreak,
+  };
+}
+
+export async function expireStalePresenceSessions(
+  staleThresholdMs: number,
+  expiryTimeoutMs: number,
+  now: Date = new Date(),
+) {
+  const staleCutoff = new Date(now.getTime() - staleThresholdMs);
+  const expiryCutoff = new Date(now.getTime() - expiryTimeoutMs);
+  let markedConnectionLost = 0;
+  let expiredToOffline = 0;
+
+  // 1. ONLINE sessions with stale heartbeat -> CONNECTION_LOST
+  const staleOnline = await prisma.employeePresenceSession.findMany({
+    where: {
+      status: 'ONLINE',
+      lastHeartbeatAt: { lt: staleCutoff },
+    },
+    select: { id: true, employeeId: true },
+  });
+
+  for (const row of staleOnline) {
+    const res = await prisma.$transaction(async tx => {
+      const updatedCount = await tx.employeePresenceSession.updateMany({
+        where: { id: row.id, status: 'ONLINE', lastHeartbeatAt: { lt: staleCutoff } },
+        data: { status: 'CONNECTION_LOST' },
+      });
+      if (updatedCount.count === 0) return null;
+
+      const avail = await tx.employeeAvailability.update({
+        where: { userId: row.employeeId },
+        data: { connectionStatus: 'CONNECTION_LOST' },
+        include: {
+          activeBreak: true,
+          user: { select: { organizationId: true, fullName: true } },
+        },
+      });
+      await tx.employeeAvailabilityEvent.create({
+        data: {
+          userId: row.employeeId,
+          eventType: 'CONNECTION_LOST',
+          previousStatus: avail.status,
+          newStatus: avail.status,
+          presenceSessionId: row.id,
+        },
+      });
+      const sess = await tx.employeePresenceSession.findUnique({ where: { id: row.id } });
+      return { avail, sess };
+    });
+
+    if (res) {
+      markedConnectionLost++;
+      publishAvailabilityRealtimeEvent('employee:presence:updated', {
+        organizationId: res.avail.user.organizationId,
+        employeeId: row.employeeId,
+        employeeName: res.avail.user.fullName,
+        workStatus: res.avail.status,
+        connectionStatus: 'CONNECTION_LOST',
+        lastSeenAt: res.avail.lastSeenAt ? res.avail.lastSeenAt.toISOString() : null,
+        statusUpdatedAt: res.avail.statusUpdatedAt.toISOString(),
+        sessionStartedAt: res.sess ? res.sess.startedAt.toISOString() : null,
+        lastHeartbeatAt: res.sess ? res.sess.lastHeartbeatAt.toISOString() : null,
+        activeBreak:
+          res.avail.status === 'ON_BREAK' && res.avail.activeBreak?.status === 'ACTIVE'
+            ? serializeActiveBreak(res.avail.activeBreak)
+            : null,
+      });
+    }
+  }
+
+  // 2. CONNECTION_LOST (or directly expired) sessions past expiryTimeoutMs -> OFFLINE
+  const expiredCandidates = await prisma.employeePresenceSession.findMany({
+    where: {
+      status: { in: ['ONLINE', 'CONNECTION_LOST'] },
+      lastHeartbeatAt: { lt: expiryCutoff },
+    },
+    select: { id: true, employeeId: true },
+  });
+
+  for (const cand of expiredCandidates) {
+    const out = await goEmployeeOffline(cand.employeeId, 'STALE_EXPIRED');
+    if (out.changed) {
+      expiredToOffline++;
+    }
+  }
+
+  return { markedConnectionLost, expiredToOffline };
 }
 
 export async function markEmployeeAvailable(userId: string) {
@@ -636,6 +1112,15 @@ export interface AdminEmployeeAvailabilityItem {
   connectionStatus: ConnectionPresenceStatus;
   lastSeenAt: string | null;
   statusUpdatedAt: string | null;
+  sessionStartedAt: string | null;
+  lastHeartbeatAt: string | null;
+  recordedOnlineSeconds: number;
+  teams: Array<{
+    id: string;
+    name: string;
+    isPrimary: boolean;
+    isTeamLead: boolean;
+  }>;
   activeBreak: (ActiveBreakPayload & { elapsedSeconds: number }) | null;
 }
 
@@ -648,6 +1133,13 @@ export async function listOrganizationEmployeeAvailability(
       organizationId,
       role: 'EMPLOYEE',
       ...(query.includeInactive ? {} : { isActive: true }),
+      ...(query.teamId
+        ? {
+            teamMemberships: {
+              some: { teamId: query.teamId, isActive: true },
+            },
+          }
+        : {}),
       ...(query.search
         ? {
             OR: [
@@ -664,12 +1156,30 @@ export async function listOrganizationEmployeeAvailability(
       isActive: true,
       createdAt: true,
       availability: {
-        include: { activeBreak: true },
+        include: {
+          activeBreak: true,
+          activePresenceSession: true,
+        },
+      },
+      teamMemberships: {
+        where: { isActive: true },
+        orderBy: [{ isPrimary: 'desc' }, { joinedAt: 'asc' }],
+        select: {
+          isPrimary: true,
+          team: {
+            select: {
+              id: true,
+              name: true,
+              leadEmployeeId: true,
+            },
+          },
+        },
       },
     },
     orderBy: [{ fullName: 'asc' }],
   });
 
+  const nowMs = Date.now();
   const allMapped: AdminEmployeeAvailabilityItem[] = employees.map(emp => {
     const avail = emp.availability;
     const workStatus: AvailabilityStatus = avail?.status ?? 'UNCONFIRMED';
@@ -680,6 +1190,11 @@ export async function listOrganizationEmployeeAvailability(
       avail?.activeBreak &&
       avail.activeBreak.status === 'ACTIVE'
         ? serializeActiveBreak(avail.activeBreak)
+        : null;
+    const activeSession =
+      avail?.activePresenceSession &&
+      avail.activePresenceSession.status !== 'ENDED'
+        ? avail.activePresenceSession
         : null;
 
     return {
@@ -693,6 +1208,24 @@ export async function listOrganizationEmployeeAvailability(
       statusUpdatedAt: avail?.statusUpdatedAt
         ? avail.statusUpdatedAt.toISOString()
         : emp.createdAt.toISOString(),
+      sessionStartedAt: activeSession
+        ? activeSession.startedAt.toISOString()
+        : null,
+      lastHeartbeatAt: activeSession
+        ? activeSession.lastHeartbeatAt.toISOString()
+        : null,
+      recordedOnlineSeconds: activeSession
+        ? Math.max(
+            0,
+            Math.floor((nowMs - activeSession.startedAt.getTime()) / 1000),
+          )
+        : 0,
+      teams: emp.teamMemberships.map(m => ({
+        id: m.team.id,
+        name: m.team.name,
+        isPrimary: m.isPrimary,
+        isTeamLead: m.team.leadEmployeeId === emp.id,
+      })),
       activeBreak,
     };
   });
@@ -703,6 +1236,9 @@ export async function listOrganizationEmployeeAvailability(
     onBreakCount: allMapped.filter(e => e.workStatus === 'ON_BREAK').length,
     unconfirmedCount: allMapped.filter(e => e.workStatus === 'UNCONFIRMED').length,
     onlineCount: allMapped.filter(e => e.connectionStatus === 'ONLINE').length,
+    connectionLostCount: allMapped.filter(
+      e => e.connectionStatus === 'CONNECTION_LOST',
+    ).length,
     offlineCount: allMapped.filter(e => e.connectionStatus === 'OFFLINE').length,
   };
 
@@ -736,7 +1272,10 @@ export async function getAdminEmployeeAvailabilityDetails(
       isActive: true,
       createdAt: true,
       availability: {
-        include: { activeBreak: true },
+        include: {
+          activeBreak: true,
+          activePresenceSession: true,
+        },
       },
     },
   });
@@ -777,6 +1316,27 @@ export async function getAdminEmployeeAvailabilityDetails(
       statusUpdatedAt: avail?.statusUpdatedAt
         ? avail.statusUpdatedAt.toISOString()
         : employee.createdAt.toISOString(),
+      sessionStartedAt:
+        avail?.activePresenceSession &&
+        avail.activePresenceSession.status !== 'ENDED'
+          ? avail.activePresenceSession.startedAt.toISOString()
+          : null,
+      lastHeartbeatAt:
+        avail?.activePresenceSession &&
+        avail.activePresenceSession.status !== 'ENDED'
+          ? avail.activePresenceSession.lastHeartbeatAt.toISOString()
+          : null,
+      recordedOnlineSeconds:
+        avail?.activePresenceSession &&
+        avail.activePresenceSession.status !== 'ENDED'
+          ? Math.max(
+              0,
+              Math.floor(
+                (Date.now() - avail.activePresenceSession.startedAt.getTime()) /
+                  1000,
+              ),
+            )
+          : 0,
       activeBreak:
         workStatus === 'ON_BREAK' &&
         avail?.activeBreak &&

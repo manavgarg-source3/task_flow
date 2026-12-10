@@ -405,6 +405,11 @@ describe('Phase 3 Analytics, Charts & Monthly Reports — Mobile Tests', () => {
       },
     } as never);
     jest.spyOn(hooks, 'useAdminWorkloadDist').mockReturnValue({ data: [] } as never);
+    jest.spyOn(hooks, 'useAdminTeamAnalytics').mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: undefined,
+    } as never);
     jest.spyOn(hooks, 'useAdminEmployees').mockReturnValue({ data: { employees: [] } } as never);
 
     let adminTree!: ReactTestRenderer.ReactTestRenderer;
@@ -415,5 +420,8 @@ describe('Phase 3 Analytics, Charts & Monthly Reports — Mobile Tests', () => {
     expect(txt).toContain('Organization Analytics');
     expect(txt).toContain('Alice Worker');
     expect(txt).toContain('Employee personal tasks are strictly private');
+    act(() => {
+      adminTree.unmount();
+    });
   });
 });

@@ -264,6 +264,7 @@ describe('Office Buzzer Service, RBAC, Rate Limiting & Worker (Mocked Prisma Uni
       monthlyReportDeliveryId: null,
       conversationId: null,
       messageId: null,
+      meetingId: null,
       channel: OutboxChannel.FCM,
       eventType: 'BUZZER_CALL',
       status: 'PROCESSING',

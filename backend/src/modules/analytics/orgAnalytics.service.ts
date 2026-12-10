@@ -2,6 +2,7 @@ import { Prisma, TaskPriority, TaskStatus } from '@prisma/client';
 import { prisma } from '../../database/prisma';
 import {
   AdminPerformanceFilterQuery,
+  AdminTeamAnalyticsQuery,
   AnalyticsRangeQuery,
 } from './analytics.schema';
 import {
@@ -36,23 +37,30 @@ async function loadOrganizationTasksInWindow(
     priority?: TaskPriority;
   } = {},
 ) {
-  const where: Prisma.TaskWhereInput = {
-    OR: [
-      { createdAt: { gte: from, lte: to } },
-      { submissionDeadline: { gte: from, lte: to } },
-      { approvedAt: { gte: from, lte: to } },
-    ],
-    ...(filters.status ? { status: filters.status } : {}),
-    ...(filters.priority ? { priority: filters.priority } : {}),
-    ...(filters.employeeId
-      ? {
-          OR: [
-            { assigneeId: filters.employeeId },
-            { assignments: { some: { employeeId: filters.employeeId, isActive: true } } },
-          ],
-        }
-      : {}),
-  };
+  const andConditions: Prisma.TaskWhereInput[] = [
+    {
+      OR: [
+        { createdAt: { gte: from, lte: to } },
+        { submissionDeadline: { gte: from, lte: to } },
+        { approvedAt: { gte: from, lte: to } },
+      ],
+    },
+  ];
+  if (filters.status) {
+    andConditions.push({ status: filters.status });
+  }
+  if (filters.priority) {
+    andConditions.push({ priority: filters.priority });
+  }
+  if (filters.employeeId) {
+    andConditions.push({
+      OR: [
+        { assigneeId: filters.employeeId },
+        { assignments: { some: { employeeId: filters.employeeId, isActive: true } } },
+      ],
+    });
+  }
+  const where: Prisma.TaskWhereInput = { AND: andConditions };
 
   return prisma.task.findMany({
     where,
@@ -518,5 +526,311 @@ export async function exportAdminOrgAnalyticsCsv(
   return {
     filename: `organization-analytics-${query.preset ?? 'this_month'}.csv`,
     csv: [header, ...rows].join('\n'),
+  };
+}
+
+export async function getAdminTeamAnalytics(
+  query: Partial<AdminTeamAnalyticsQuery>,
+  now: Date = new Date(),
+) {
+  const period = resolveAnalyticsPeriod(query, now);
+  const windowFilter: Prisma.TaskWhereInput = {
+    OR: [
+      { createdAt: { gte: period.from, lte: period.to } },
+      { submissionDeadline: { gte: period.from, lte: period.to } },
+      { approvedAt: { gte: period.from, lte: period.to } },
+    ],
+  };
+
+  const taskWhere: Prisma.TaskWhereInput = query.teamId
+    ? { AND: [windowFilter, { sourceTeamId: query.teamId }] }
+    : { AND: [windowFilter, { sourceTeamId: { not: null } }] };
+
+  const [activeTeams, activeMemberships, teamTasks, batches] = await Promise.all([
+    prisma.team.findMany({
+      where: query.teamId ? { id: query.teamId } : undefined,
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        leadEmployee: { select: { id: true, fullName: true } },
+        _count: { select: { memberships: { where: { isActive: true } } } },
+      },
+      orderBy: [{ status: 'asc' }, { name: 'asc' }],
+    }),
+    prisma.teamMembership.findMany({
+      where: {
+        isActive: true,
+        ...(query.teamId ? { teamId: query.teamId } : {}),
+      },
+      select: { employeeId: true },
+    }),
+    prisma.task.findMany({
+      where: taskWhere,
+      include: {
+        assignee: { select: { id: true, fullName: true, jobTitle: true } },
+        snapshots: {
+          select: {
+            employeeId: true,
+            taskRole: true,
+            isActiveParticipant: true,
+            employee: { select: { id: true, fullName: true, jobTitle: true } },
+          },
+        },
+        submissions: {
+          select: {
+            isLateSubmission: true,
+            submittedAt: true,
+            reviewedAt: true,
+            decision: true,
+          },
+        },
+      },
+    }),
+    prisma.taskAssignmentGroup.findMany({
+      where: {
+        ...(query.teamId ? { sourceTeamId: query.teamId } : { sourceTeamId: { not: null } }),
+        createdAt: { gte: period.from, lte: period.to },
+      },
+      select: {
+        id: true,
+        sourceTeamId: true,
+        sourceTeamName: true,
+        executionMode: true,
+        cancelledAt: true,
+      },
+    }),
+  ]);
+
+  const nonCancelled = teamTasks.filter(t => t.status !== 'CANCELLED');
+  const collaborativeTasks = nonCancelled.filter(
+    t => t.executionMode === 'COLLABORATIVE',
+  );
+  const individualInstances = nonCancelled.filter(
+    t => t.executionMode === 'INDIVIDUAL',
+  );
+  const individualBatches = batches.filter(
+    b => b.executionMode === 'INDIVIDUAL' && !b.cancelledAt,
+  );
+
+  const approvedTasks = nonCancelled.filter(t => t.status === 'APPROVED');
+  const inProgressCount = nonCancelled.filter(
+    t => t.status === 'IN_PROGRESS',
+  ).length;
+  const pendingCount = nonCancelled.filter(
+    t =>
+      t.status === 'NOT_STARTED' ||
+      t.status === 'IN_PROGRESS' ||
+      t.status === 'REJECTED',
+  ).length;
+  const overdueCount = nonCancelled.filter(t =>
+    computeIsOverdue(t.status, t.submissionDeadline, now),
+  ).length;
+
+  const onTimeApproved = approvedTasks.filter(
+    t => t.approvedAt && t.approvedAt.getTime() <= t.submissionDeadline.getTime(),
+  ).length;
+  const onTimeCompletionRate =
+    approvedTasks.length > 0
+      ? Math.round((onTimeApproved / approvedTasks.length) * 100)
+      : null;
+
+  const completionDurationsHours = approvedTasks
+    .filter(t => t.approvedAt)
+    .map(t => (t.approvedAt!.getTime() - t.assignedAt.getTime()) / 3_600_000);
+  const avgCompletionDurationHours =
+    completionDurationsHours.length > 0
+      ? Math.round(
+          (completionDurationsHours.reduce((a, b) => a + b, 0) /
+            completionDurationsHours.length) *
+            10,
+        ) / 10
+      : null;
+
+  const reviewedSubs = teamTasks
+    .flatMap(t => t.submissions)
+    .filter(s => s.reviewedAt !== null);
+  const reviewDurationsHours = reviewedSubs.map(
+    s => (s.reviewedAt!.getTime() - s.submittedAt.getTime()) / 3_600_000,
+  );
+  const avgReviewTurnaroundHours =
+    reviewDurationsHours.length > 0
+      ? Math.round(
+          (reviewDurationsHours.reduce((a, b) => a + b, 0) /
+            reviewDurationsHours.length) *
+            10,
+        ) / 10
+      : null;
+
+  // Per-team breakdown
+  const teamMap = new Map<
+    string,
+    {
+      teamId: string;
+      teamName: string;
+      isTeamActive: boolean;
+      currentActiveMembers: number;
+      leadName: string | null;
+      tasks: typeof nonCancelled;
+    }
+  >();
+
+  for (const team of activeTeams) {
+    teamMap.set(team.id, {
+      teamId: team.id,
+      teamName: team.name,
+      isTeamActive: team.status === 'ACTIVE',
+      currentActiveMembers: team._count.memberships,
+      leadName: team.leadEmployee?.fullName ?? null,
+      tasks: [],
+    });
+  }
+
+  for (const t of nonCancelled) {
+    if (!t.sourceTeamId) continue;
+    let bucket = teamMap.get(t.sourceTeamId);
+    if (!bucket) {
+      bucket = {
+        teamId: t.sourceTeamId,
+        teamName: t.sourceTeamName ?? 'Archived Team',
+        isTeamActive: false,
+        currentActiveMembers: 0,
+        leadName: null,
+        tasks: [],
+      };
+      teamMap.set(t.sourceTeamId, bucket);
+    }
+    bucket.tasks.push(t);
+  }
+
+  const teamBreakdown = Array.from(teamMap.values()).map(bucket => {
+    const tApproved = bucket.tasks.filter(t => t.status === 'APPROVED');
+    const tOnTime = tApproved.filter(
+      t => t.approvedAt && t.approvedAt.getTime() <= t.submissionDeadline.getTime(),
+    ).length;
+    return {
+      teamId: bucket.teamId,
+      teamName: bucket.teamName,
+      isTeamActive: bucket.isTeamActive,
+      currentActiveMembers: bucket.currentActiveMembers,
+      leadName: bucket.leadName,
+      teamTasksAssigned: bucket.tasks.length,
+      collaborativeTaskCount: bucket.tasks.filter(
+        t => t.executionMode === 'COLLABORATIVE',
+      ).length,
+      individualTaskInstanceCount: bucket.tasks.filter(
+        t => t.executionMode === 'INDIVIDUAL',
+      ).length,
+      individualBatchCount: individualBatches.filter(
+        b => b.sourceTeamId === bucket.teamId,
+      ).length,
+      approvedCount: tApproved.length,
+      inProgressCount: bucket.tasks.filter(t => t.status === 'IN_PROGRESS').length,
+      pendingCount: bucket.tasks.filter(
+        t =>
+          t.status === 'NOT_STARTED' ||
+          t.status === 'IN_PROGRESS' ||
+          t.status === 'REJECTED',
+      ).length,
+      overdueCount: bucket.tasks.filter(t =>
+        computeIsOverdue(t.status, t.submissionDeadline, now),
+      ).length,
+      onTimeCompletionRate:
+        tApproved.length > 0
+          ? Math.round((tOnTime / tApproved.length) * 100)
+          : null,
+    };
+  });
+
+  // Employee workload distribution based on immutable historical snapshots / individual instances
+  const empWorkloadMap = new Map<
+    string,
+    {
+      employeeId: string;
+      fullName: string;
+      jobTitle: string | null;
+      collaborativeParticipations: number;
+      individualInstances: number;
+      approvedCount: number;
+      overdueCount: number;
+    }
+  >();
+
+  const ensureEmp = (id: string, fullName: string, jobTitle: string | null) => {
+    let row = empWorkloadMap.get(id);
+    if (!row) {
+      row = {
+        employeeId: id,
+        fullName,
+        jobTitle,
+        collaborativeParticipations: 0,
+        individualInstances: 0,
+        approvedCount: 0,
+        overdueCount: 0,
+      };
+      empWorkloadMap.set(id, row);
+    }
+    return row;
+  };
+
+  for (const t of nonCancelled) {
+    const isTaskOverdue = computeIsOverdue(t.status, t.submissionDeadline, now);
+    if (t.executionMode === 'INDIVIDUAL') {
+      const row = ensureEmp(
+        t.assignee.id,
+        t.assignee.fullName,
+        t.assignee.jobTitle,
+      );
+      row.individualInstances += 1;
+      if (t.status === 'APPROVED') row.approvedCount += 1;
+      if (isTaskOverdue) row.overdueCount += 1;
+    } else if (t.executionMode === 'COLLABORATIVE') {
+      const seenEmp = new Set<string>();
+      for (const s of t.snapshots) {
+        if (seenEmp.has(s.employeeId)) continue;
+        seenEmp.add(s.employeeId);
+        const row = ensureEmp(
+          s.employee.id,
+          s.employee.fullName,
+          s.employee.jobTitle,
+        );
+        row.collaborativeParticipations += 1;
+        if (t.status === 'APPROVED') row.approvedCount += 1;
+        if (isTaskOverdue) row.overdueCount += 1;
+      }
+    }
+  }
+
+  return {
+    domain: 'ORGANIZATION_TEAM_ANALYTICS_ONLY',
+    period: {
+      preset: period.preset,
+      label: period.label,
+      from: period.from.toISOString(),
+      to: period.to.toISOString(),
+    },
+    summary: {
+      totalActiveTeams: activeTeams.filter(t => t.status === 'ACTIVE').length,
+      totalTeamMembers: new Set(activeMemberships.map(m => m.employeeId)).size,
+      totalActiveTeamMemberships: activeMemberships.length,
+      teamTasksAssigned: nonCancelled.length,
+      collaborativeTaskCount: collaborativeTasks.length,
+      individualTaskInstanceCount: individualInstances.length,
+      individualBatchCount: individualBatches.length,
+      approvedCount: approvedTasks.length,
+      inProgressCount,
+      pendingCount,
+      overdueCount,
+      onTimeCompletionRate,
+      avgCompletionDurationHours,
+      avgReviewTurnaroundHours,
+    },
+    teams: teamBreakdown,
+    employeeWorkload: Array.from(empWorkloadMap.values()).sort(
+      (a, b) =>
+        b.individualInstances +
+        b.collaborativeParticipations -
+        (a.individualInstances + a.collaborativeParticipations),
+    ),
   };
 }

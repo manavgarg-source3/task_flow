@@ -38,6 +38,7 @@ export interface BreakHistoryParams {
 export interface AdminAvailabilityParams {
   status?: AvailabilityStatus;
   presence?: ConnectionPresenceStatus;
+  teamId?: string;
   search?: string;
   includeInactive?: boolean;
 }
@@ -60,6 +61,48 @@ export async function markMyAvailabilityAvailable(): Promise<MyAvailabilityRespo
       success: boolean;
       data: MyAvailabilityResponse;
     }>('/availability/me/available');
+    return res.data.data;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+export async function goOnline(): Promise<
+  MyAvailabilityResponse & { reconciled?: boolean }
+> {
+  try {
+    const res = await apiClient.post<{
+      success: boolean;
+      data: MyAvailabilityResponse & { reconciled?: boolean };
+    }>('/availability/me/presence/online');
+    return res.data.data;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+export async function goOffline(): Promise<
+  MyAvailabilityResponse & { changed?: boolean }
+> {
+  try {
+    const res = await apiClient.post<{
+      success: boolean;
+      data: MyAvailabilityResponse & { changed?: boolean };
+    }>('/availability/me/presence/offline');
+    return res.data.data;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
+export async function sendPresenceHeartbeatRest(): Promise<
+  MyAvailabilityResponse & { active?: boolean }
+> {
+  try {
+    const res = await apiClient.post<{
+      success: boolean;
+      data: MyAvailabilityResponse & { active?: boolean };
+    }>('/availability/me/presence/heartbeat');
     return res.data.data;
   } catch (err) {
     throw normalizeApiError(err);

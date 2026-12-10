@@ -35,6 +35,8 @@ export interface AvailabilityRealtimeEventPayload {
   connectionStatus: ConnectionPresenceStatus;
   lastSeenAt: string | null;
   statusUpdatedAt: string;
+  sessionStartedAt?: string | null;
+  lastHeartbeatAt?: string | null;
   activeBreak: ActiveBreakPayload | null;
   completedBreak?: CompletedBreakPayload | null;
 }

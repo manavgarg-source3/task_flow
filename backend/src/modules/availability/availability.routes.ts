@@ -18,8 +18,11 @@ import {
   getAdminEmployeeAvailabilityDetails,
   getEmployeeBreakHistory,
   getMyAvailability,
+  goEmployeeOffline,
+  goEmployeeOnline,
   listOrganizationEmployeeAvailability,
   markEmployeeAvailable,
+  recordEmployeePresenceHeartbeat,
   returnEmployeeBackToWork,
   startEmployeeBreak,
 } from './availability.service';
@@ -53,6 +56,42 @@ export function createAvailabilityRouter(env: AppEnv): Router {
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const result = await markEmployeeAvailable(req.auth!.userId);
+        sendSuccess(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/availability/me/presence/online',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await goEmployeeOnline(req.auth!.userId);
+        sendSuccess(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/availability/me/presence/offline',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await goEmployeeOffline(req.auth!.userId, 'EXPLICIT_OFFLINE');
+        sendSuccess(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/availability/me/presence/heartbeat',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await recordEmployeePresenceHeartbeat(req.auth!.userId);
         sendSuccess(res, result);
       } catch (err) {
         next(err);

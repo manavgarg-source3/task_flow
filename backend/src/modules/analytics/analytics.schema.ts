@@ -77,8 +77,19 @@ export const triggerMonthlyReportBodySchema = z
   })
   .strict();
 
+export const adminTeamAnalyticsQuerySchema = z.object({
+  preset: analyticsPresetEnum.default('this_month'),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  timezoneOffsetMinutes: z.coerce.number().int().min(-840).max(840).default(0),
+  teamId: z.string().uuid('Invalid teamId').optional(),
+});
+
 export type AnalyticsPreset = z.infer<typeof analyticsPresetEnum>;
 export type AnalyticsRangeQuery = z.infer<typeof analyticsRangeQuerySchema>;
 export type AdminPerformanceFilterQuery = z.infer<
   typeof adminPerformanceFilterQuerySchema
+>;
+export type AdminTeamAnalyticsQuery = z.infer<
+  typeof adminTeamAnalyticsQuerySchema
 >;

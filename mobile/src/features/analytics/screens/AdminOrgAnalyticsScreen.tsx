@@ -17,6 +17,7 @@ import {
   useAdminOrgStatusDist,
   useAdminOrgSummary,
   useAdminOrgTrends,
+  useAdminTeamAnalytics,
   useAdminWorkloadDist,
 } from '../../../services/hooks';
 import { colors, radius, spacing } from '../../../theme';
@@ -79,6 +80,7 @@ export const AdminOrgAnalyticsScreen: React.FC = () => {
     ...(priorityFilter ? { priority: priorityFilter } : {}),
   });
   const workloadQ = useAdminWorkloadDist(rangeParams);
+  const teamAnalyticsQ = useAdminTeamAnalytics(rangeParams);
   const employeesQ = useAdminEmployees({ limit: 50 });
 
   const handleExportCsv = async () => {
@@ -353,6 +355,135 @@ export const AdminOrgAnalyticsScreen: React.FC = () => {
               metricUnitLabel="Approved"
               partialPeriodWarning={summary.comparison.isPartialPeriodWarning}
             />
+
+            <AppCard variant="surface" style={styles.perfCard}>
+              <AppText variant="h2" style={styles.perfTitle}>
+                Team Analytics
+              </AppText>
+              {teamAnalyticsQ.isLoading ? (
+                <LoadingState rows={2} />
+              ) : teamAnalyticsQ.isError || !teamAnalyticsQ.data ? (
+                <AppText variant="caption" color="error">
+                  Could not load team analytics for this period.
+                </AppText>
+              ) : (
+                <>
+                  <AppText
+                    variant="micro"
+                    color="textSecondary"
+                    style={{ marginBottom: spacing.xs }}>
+                    Collaborative tasks count once per team; individual batches
+                    track each employee instance independently.
+                  </AppText>
+                  <View style={styles.kpiGrid}>
+                    <KpiTile
+                      label="Active Teams"
+                      value={String(teamAnalyticsQ.data.summary.totalActiveTeams)}
+                      hint={`${teamAnalyticsQ.data.summary.totalTeamMembers} members`}
+                    />
+                    <KpiTile
+                      label="Collaborative"
+                      value={String(
+                        teamAnalyticsQ.data.summary.collaborativeTaskCount,
+                      )}
+                      hint="Shared tasks"
+                    />
+                    <KpiTile
+                      label="Individual"
+                      value={String(
+                        teamAnalyticsQ.data.summary.individualTaskInstanceCount,
+                      )}
+                      hint={`${teamAnalyticsQ.data.summary.individualBatchCount} batches`}
+                    />
+                    <KpiTile
+                      label="Team Approved"
+                      value={String(teamAnalyticsQ.data.summary.approvedCount)}
+                      accent="success"
+                    />
+                    <KpiTile
+                      label="Team Overdue"
+                      value={String(teamAnalyticsQ.data.summary.overdueCount)}
+                      accent={
+                        teamAnalyticsQ.data.summary.overdueCount > 0
+                          ? 'error'
+                          : undefined
+                      }
+                    />
+                    <KpiTile
+                      label="Team On-Time"
+                      value={
+                        teamAnalyticsQ.data.summary.onTimeCompletionRate !== null
+                          ? `${teamAnalyticsQ.data.summary.onTimeCompletionRate}%`
+                          : 'N/A'
+                      }
+                      hint={
+                        teamAnalyticsQ.data.summary.avgCompletionDurationHours !==
+                        null
+                          ? `Avg ${teamAnalyticsQ.data.summary.avgCompletionDurationHours}h`
+                          : undefined
+                      }
+                    />
+                  </View>
+
+                  {teamAnalyticsQ.data.teams.length === 0 ? (
+                    <AppText variant="caption" color="textSecondary">
+                      No teams created yet.
+                    </AppText>
+                  ) : (
+                    teamAnalyticsQ.data.teams.map(team => (
+                      <Pressable
+                        key={team.teamId}
+                        onPress={() =>
+                          navigation.navigate('TeamDetails', { teamId: team.teamId })
+                        }
+                        style={styles.empRow}>
+                        <View style={styles.empTop}>
+                          <AppText variant="bodyMedium">
+                            {team.teamName}
+                            {!team.isTeamActive ? ' (Inactive)' : ''}
+                          </AppText>
+                          <AppText variant="micro" color="accentPrimary">
+                            {team.onTimeCompletionRate !== null
+                              ? `${team.onTimeCompletionRate}% on-time`
+                              : `${team.teamTasksAssigned} tasks`}
+                          </AppText>
+                        </View>
+                        <AppText variant="micro" color="textSecondary">
+                          {team.currentActiveMembers} members · Lead:{' '}
+                          {team.leadName ?? 'None'} · Collab{' '}
+                          {team.collaborativeTaskCount} · Indiv{' '}
+                          {team.individualTaskInstanceCount} · Approved{' '}
+                          {team.approvedCount} · Overdue {team.overdueCount}
+                        </AppText>
+                      </Pressable>
+                    ))
+                  )}
+
+                  {teamAnalyticsQ.data.employeeWorkload.length > 0 ? (
+                    <View style={{ marginTop: spacing.sm }}>
+                      <AppText variant="micro" color="textSecondary">
+                        TEAM WORKLOAD BY EMPLOYEE
+                      </AppText>
+                      {teamAnalyticsQ.data.employeeWorkload.map(w => (
+                        <View key={w.employeeId} style={styles.empRow}>
+                          <View style={styles.empTop}>
+                            <AppText variant="bodyMedium">{w.fullName}</AppText>
+                            <AppText variant="micro" color="textSecondary">
+                              {w.approvedCount} approved · {w.overdueCount} overdue
+                            </AppText>
+                          </View>
+                          <AppText variant="micro" color="textSecondary">
+                            Collaborative participations:{' '}
+                            {w.collaborativeParticipations} · Individual
+                            instances: {w.individualInstances}
+                          </AppText>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </>
+              )}
+            </AppCard>
           </>
         ) : null}
       </ScrollView>
