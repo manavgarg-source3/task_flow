@@ -82,7 +82,8 @@ export function formatPersonalDateTime(iso?: string | null): string {
   if (!iso) return 'Not set';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'Invalid date';
-  return d.toLocaleString([], {
+  return d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',

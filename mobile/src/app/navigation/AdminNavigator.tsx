@@ -20,6 +20,10 @@ import { PersonalMonthlyReportScreen } from '../../features/analytics/screens/Pe
 import { EmployeeDetailsScreen } from '../../features/employees/screens/EmployeeDetailsScreen';
 import { EmployeeListScreen } from '../../features/employees/screens/EmployeeListScreen';
 import { EmployeePerformanceScreen } from '../../features/employees/screens/EmployeePerformanceScreen';
+import { TeamDetailsScreen } from '../../features/teams/screens/TeamDetailsScreen';
+import { TeamFormScreen } from '../../features/teams/screens/TeamFormScreen';
+import { TeamHistoryScreen } from '../../features/teams/screens/TeamHistoryScreen';
+import { TeamListScreen } from '../../features/teams/screens/TeamListScreen';
 import { NotificationCenterScreen } from '../../features/notifications/screens/NotificationCenterScreen';
 import { PersonalCategoriesScreen } from '../../features/personal/screens/PersonalCategoriesScreen';
 import { PersonalOccurrenceDetailsScreen } from '../../features/personal/screens/PersonalOccurrenceDetailsScreen';
@@ -37,7 +41,11 @@ import { SettingsScreen } from '../../features/profile/screens/SettingsScreen';
 import { AdminTaskDetailsScreen } from '../../features/tasks/screens/AdminTaskDetailsScreen';
 import { AdminTaskFormScreen } from '../../features/tasks/screens/AdminTaskFormScreen';
 import { AdminTaskListScreen } from '../../features/tasks/screens/AdminTaskListScreen';
+import { AssignmentGroupDetailsScreen } from '../../features/tasks/screens/AssignmentGroupDetailsScreen';
 import { SubmissionReviewScreen } from '../../features/tasks/screens/SubmissionReviewScreen';
+import { MeetingCalendarScreen } from '../../features/meetings/screens/MeetingCalendarScreen';
+import { ScheduleMeetingScreen } from '../../features/meetings/screens/ScheduleMeetingScreen';
+import { MeetingDetailsScreen } from '../../features/meetings/screens/MeetingDetailsScreen';
 import { AdminStackParamList, AdminTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<AdminTabParamList>();
@@ -99,13 +107,26 @@ export const AdminNavigator: React.FC = () => {
       <Stack.Screen name="CreateTask" component={AdminTaskFormScreen} />
       <Stack.Screen name="EditTask" component={AdminTaskFormScreen} />
       <Stack.Screen name="AdminTaskDetails" component={AdminTaskDetailsScreen} />
+      <Stack.Screen
+        name="AssignmentGroupDetails"
+        component={AssignmentGroupDetailsScreen}
+      />
       <Stack.Screen name="SubmissionReview" component={SubmissionReviewScreen} />
+      <Stack.Screen name="MeetingCalendar" component={MeetingCalendarScreen} />
+      <Stack.Screen name="ScheduleMeeting" component={ScheduleMeetingScreen} />
+      <Stack.Screen name="EditMeeting" component={ScheduleMeetingScreen} />
+      <Stack.Screen name="MeetingDetails" component={MeetingDetailsScreen} />
       <Stack.Screen name="AddEmployee" component={AddEmployeeScreen} />
       <Stack.Screen name="EmployeeDetails" component={EmployeeDetailsScreen} />
       <Stack.Screen
         name="EmployeePerformance"
         component={EmployeePerformanceScreen}
       />
+      <Stack.Screen name="TeamList" component={TeamListScreen} />
+      <Stack.Screen name="TeamDetails" component={TeamDetailsScreen} />
+      <Stack.Screen name="CreateTeam" component={TeamFormScreen} />
+      <Stack.Screen name="EditTeam" component={TeamFormScreen} />
+      <Stack.Screen name="TeamHistory" component={TeamHistoryScreen} />
       <Stack.Screen name="CallEmployee" component={CallEmployeeScreen} />
       <Stack.Screen
         name="NotificationCenter"

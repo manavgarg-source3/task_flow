@@ -1,5 +1,14 @@
 import { apiClient } from './apiClient';
-import { TaskPriority, TaskRecord, TaskStatus } from '../types/domain';
+import {
+  AdminAssignmentGroupDetailResponse,
+  AssignmentTargetType,
+  EmployeeAssignmentGroupDetailResponse,
+  TaskAssignmentGroupSummary,
+  TaskExecutionMode,
+  TaskPriority,
+  TaskRecord,
+  TaskStatus,
+} from '../types/domain';
 import { formatShortDateTime } from '../utils/taskLifecycle';
 
 function normalizeTaskRecord(raw: any): TaskRecord {
@@ -58,13 +67,23 @@ export interface CreateTaskPayload {
   description: string;
   instructions?: string;
   priority: TaskPriority;
+  targetType?: AssignmentTargetType;
+  executionMode?: TaskExecutionMode;
+  teamId?: string;
   assigneeId?: string;
   assigneeIds?: string[];
+  taskLeadId?: string | null;
   teamLeadId?: string | null;
   startDate: string;
   submissionDeadline: string;
   referenceLinks: Array<{ url: string; label?: string }>;
   clientRequestId?: string;
+}
+
+export interface CreateTaskResponse {
+  task: TaskRecord;
+  assignmentGroup?: TaskAssignmentGroupSummary;
+  createdTaskIds?: string[];
 }
 
 export interface ManageAssignmentsPayload {
@@ -108,9 +127,65 @@ export async function getAdminTaskDetails(taskId: string) {
 export async function createAdminTask(payload: CreateTaskPayload) {
   const res = await apiClient.post<{
     success: boolean;
-    data: { task: TaskRecord };
+    data: {
+      task: TaskRecord;
+      assignmentGroup?: TaskAssignmentGroupSummary;
+      createdTaskIds?: string[];
+    };
   }>('/admin/tasks', payload);
   return normalizeTaskRecord(res.data.data.task);
+}
+
+export async function listAdminAssignmentGroups(
+  params: { teamId?: string; executionMode?: 'COLLABORATIVE' | 'INDIVIDUAL'; page?: number; limit?: number } = {},
+) {
+  const res = await apiClient.get<{
+    success: boolean;
+    data: { assignmentGroups: TaskAssignmentGroupSummary[] };
+    meta?: { page: number; limit: number; total: number; hasMore: boolean };
+  }>('/admin/assignment-groups', { params });
+  return {
+    assignmentGroups: res.data.data.assignmentGroups,
+    meta: res.data.meta,
+  };
+}
+
+export async function getAdminAssignmentGroupDetails(groupId: string) {
+  const res = await apiClient.get<{
+    success: boolean;
+    data: AdminAssignmentGroupDetailResponse;
+  }>(`/admin/assignment-groups/${groupId}`);
+  return res.data.data;
+}
+
+export async function cancelAssignmentGroup(groupId: string, reason?: string) {
+  const res = await apiClient.post<{
+    success: boolean;
+    data: AdminAssignmentGroupDetailResponse;
+  }>(`/admin/assignment-groups/${groupId}/cancel`, { reason });
+  return res.data.data;
+}
+
+export async function removeAssignmentGroupParticipant(
+  groupId: string,
+  employeeId: string,
+  reason?: string,
+) {
+  const res = await apiClient.delete<{
+    success: boolean;
+    data: AdminAssignmentGroupDetailResponse;
+  }>(`/admin/assignment-groups/${groupId}/participants/${employeeId}`, {
+    ...(reason ? { data: { reason } } : {}),
+  });
+  return res.data.data;
+}
+
+export async function getEmployeeAssignmentGroupDetails(groupId: string) {
+  const res = await apiClient.get<{
+    success: boolean;
+    data: EmployeeAssignmentGroupDetailResponse;
+  }>(`/employee/assignment-groups/${groupId}`);
+  return res.data.data;
 }
 
 export async function updateAdminTask(

@@ -1,9 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { BarChart2, BellRing, Clock, MessageSquare, Plus } from 'lucide-react-native';
+import {
+  BarChart2,
+  BellRing,
+  Clock,
+  Crown,
+  History,
+  Layers,
+  MessageSquare,
+  Plus,
+  Star,
+  UserMinus,
+} from 'lucide-react-native';
 import {
   AppButton,
+  AppCard,
   AppHeader,
   AppText,
   Avatar,
@@ -14,21 +26,55 @@ import {
 } from '../../../components';
 import {
   useAdminEmployeeDetail,
+  useAdminEmployeeTeams,
   useAdminTasks,
+  useAdminTeams,
+  useSetEmployeePrimaryTeamMutation,
   useToggleEmployeeStatusMutation,
 } from '../../../services/hooks';
-import { colors, spacing } from '../../../theme';
+import {
+  addAdminTeamMembers,
+  removeAdminTeamMember,
+} from '../../../services/teamsService';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../../services/queryKeys';
+import { colors, radius, shadows, spacing } from '../../../theme';
+import { EmployeeTeamMembershipItem } from '../../../types/domain';
 import { computeIsOverdue, toTaskSummary } from '../../../utils/taskLifecycle';
+import { formatTeamDate } from '../../teams/utils/teamLabels';
 
 export const EmployeeDetailsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
 
   const employeeId: string = route.params.employeeId;
+  const queryClient = useQueryClient();
   const { data: employee } = useAdminEmployeeDetail(employeeId);
+  const { data: empTeamsData } = useAdminEmployeeTeams(employeeId);
+  const { data: allTeamsData } = useAdminTeams({ status: 'ACTIVE', limit: 100 });
   const { data: taskData } = useAdminTasks({ assigneeId: employeeId, limit: 100 });
   const toggleStatusMutation = useToggleEmployeeStatusMutation(employeeId);
+  const setPrimaryTeamMutation = useSetEmployeePrimaryTeamMutation(employeeId);
+
   const [confirmToggle, setConfirmToggle] = useState(false);
+  const [teamActionError, setTeamActionError] = useState<string | undefined>();
+  const [addTeamModalOpen, setAddTeamModalOpen] = useState(false);
+  const [addingTeamId, setAddingTeamId] = useState<string | null>(null);
+  const [membershipToRemove, setMembershipToRemove] =
+    useState<EmployeeTeamMembershipItem | null>(null);
+
+  const empTeams = useMemo(() => empTeamsData?.teams ?? [], [empTeamsData?.teams]);
+  const currentTeamIds = useMemo(
+    () => new Set(empTeams.map(t => t.teamId)),
+    [empTeams],
+  );
+  const addableTeams = useMemo(
+    () =>
+      (allTeamsData?.teams ?? []).filter(
+        t => t.status === 'ACTIVE' && !currentTeamIds.has(t.id),
+      ),
+    [allTeamsData?.teams, currentTeamIds],
+  );
 
   const tasks = useMemo(() => taskData?.tasks ?? [], [taskData?.tasks]);
 
@@ -156,9 +202,141 @@ export const EmployeeDetailsScreen: React.FC = () => {
         <AppButton
           label={employee.isActive ? 'Deactivate Employee' : 'Activate Employee'}
           variant={employee.isActive ? 'destructive' : 'secondary'}
-          onPress={() => setConfirmToggle(true)}
+          onPress={() => {
+            setTeamActionError(undefined);
+            setConfirmToggle(true);
+          }}
           style={styles.statusToggleBtn}
         />
+
+        {teamActionError ? (
+          <AppCard variant="sand" style={styles.errorBanner}>
+            <AppText variant="caption" color="error">
+              {teamActionError}
+            </AppText>
+          </AppCard>
+        ) : null}
+
+        {/* Teams & Leadership Section */}
+        <AppCard variant="surface" style={styles.teamsCard}>
+          <View style={styles.teamsCardHeader}>
+            <View style={styles.teamsTitleRow}>
+              <Layers size={18} color={colors.accentPrimary} strokeWidth={1.75} />
+              <AppText variant="title">Teams ({empTeams.length})</AppText>
+            </View>
+            <View style={styles.teamsHeaderActions}>
+              <Pressable
+                onPress={() =>
+                  navigation.navigate('TeamHistory', {
+                    employeeId: employee.id,
+                    title: `${employee.fullName} Team History`,
+                  })
+                }
+                style={styles.inlineHeaderAction}>
+                <History size={14} color={colors.textSecondary} />
+                <AppText variant="caption" color="textSecondary">
+                  History
+                </AppText>
+              </Pressable>
+              {employee.isActive ? (
+                <Pressable
+                  onPress={() => {
+                    setTeamActionError(undefined);
+                    setAddTeamModalOpen(true);
+                  }}
+                  style={styles.inlineHeaderAction}>
+                  <Plus size={14} color={colors.accentPrimary} />
+                  <AppText variant="caption" color="accentPrimary">
+                    Add to Team
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+
+          {empTeamsData?.primaryTeam ? (
+            <View style={styles.primaryHighlight}>
+              <Star size={14} color={colors.accentSage} />
+              <AppText variant="caption" color="accentSage">
+                Primary Team: {empTeamsData.primaryTeam.name}
+              </AppText>
+            </View>
+          ) : (
+            <AppText variant="caption" color="textSecondary">
+              Primary Team: None designated
+            </AppText>
+          )}
+
+          {empTeams.length === 0 ? (
+            <AppText variant="caption" color="textSecondary">
+              Not assigned to any active teams.
+            </AppText>
+          ) : (
+            <View style={styles.teamItemsList}>
+              {empTeams.map(membership => (
+                <View key={membership.membershipId} style={styles.teamItemRow}>
+                  <Pressable
+                    onPress={() =>
+                      navigation.navigate('TeamDetails', {
+                        teamId: membership.teamId,
+                      })
+                    }
+                    style={styles.teamItemInfo}>
+                    <AppText variant="bodyMedium">{membership.teamName}</AppText>
+                    <AppText variant="micro" color="textSecondary">
+                      Joined {formatTeamDate(membership.joinedAt)} ·{' '}
+                      {membership.teamStatus === 'ACTIVE' ? 'Active' : 'Inactive'}
+                    </AppText>
+                  </Pressable>
+                  <View style={styles.teamItemBadges}>
+                    {membership.isTeamLead ? (
+                      <View style={styles.leadPill}>
+                        <Crown size={11} color={colors.accentPrimary} />
+                        <AppText variant="micro" color="accentPrimary">
+                          Lead
+                        </AppText>
+                      </View>
+                    ) : null}
+                    {membership.isPrimary ? (
+                      <View style={styles.primaryPill}>
+                        <AppText variant="micro" color="accentSage">
+                          Primary
+                        </AppText>
+                      </View>
+                    ) : membership.teamStatus === 'ACTIVE' ? (
+                      <Pressable
+                        onPress={async () => {
+                          setTeamActionError(undefined);
+                          try {
+                            await setPrimaryTeamMutation.mutateAsync(
+                              membership.teamId,
+                            );
+                          } catch (err) {
+                            setTeamActionError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Could not change primary team.',
+                            );
+                          }
+                        }}
+                        style={styles.makePrimaryBtn}>
+                        <AppText variant="micro" color="accentSage">
+                          Set Primary
+                        </AppText>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      accessibilityLabel={`Remove from ${membership.teamName}`}
+                      onPress={() => setMembershipToRemove(membership)}
+                      style={styles.removeTeamBtn}>
+                      <UserMinus size={14} color={colors.error} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </AppCard>
 
         {employee.isActive ? (
           <AppButton
@@ -223,15 +401,144 @@ export const EmployeeDetailsScreen: React.FC = () => {
         }
         message={
           employee.isActive
-            ? 'Deactivated employees cannot sign in or receive new task assignments.'
+            ? 'Deactivated employees cannot sign in or receive new task assignments. If they lead a team, clear or replace the Team Lead first.'
             : 'This employee will regain access to TaskFlow and can be assigned new tasks.'
         }
         confirmLabel={employee.isActive ? 'Deactivate' : 'Activate'}
         destructive={employee.isActive}
         onCancel={() => setConfirmToggle(false)}
-        onConfirm={() => {
-          toggleStatusMutation.mutate(!employee.isActive);
+        onConfirm={async () => {
           setConfirmToggle(false);
+          try {
+            await toggleStatusMutation.mutateAsync(!employee.isActive);
+          } catch (err) {
+            setTeamActionError(
+              err instanceof Error
+                ? err.message
+                : 'Unable to update employee status.',
+            );
+          }
+        }}
+      />
+
+      {/* Add Employee to Team Modal */}
+      <Modal
+        visible={addTeamModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAddTeamModalOpen(false)}>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setAddTeamModalOpen(false)}>
+          <Pressable
+            style={[styles.modalSheet, shadows.sheet]}
+            onPress={() => {}}>
+            <AppText variant="h2">Add to Team</AppText>
+            <AppText variant="caption" color="textSecondary">
+              Select an active team for {employee.fullName}.
+            </AppText>
+            <ScrollView style={styles.modalList}>
+              {addableTeams.length === 0 ? (
+                <AppText variant="caption" color="textSecondary">
+                  No additional active teams available.
+                </AppText>
+              ) : (
+                addableTeams.map(t => (
+                  <Pressable
+                    key={t.id}
+                    disabled={addingTeamId !== null}
+                    onPress={async () => {
+                      setAddingTeamId(t.id);
+                      setTeamActionError(undefined);
+                      try {
+                        await addAdminTeamMembers(t.id, {
+                          employeeId: employee.id,
+                          makePrimary: empTeams.length === 0,
+                        });
+                        await Promise.all([
+                          queryClient.invalidateQueries({
+                            queryKey: queryKeys.adminEmployeeTeams(employeeId),
+                          }),
+                          queryClient.invalidateQueries({
+                            queryKey: queryKeys.adminEmployeeDetail(employeeId),
+                          }),
+                          queryClient.invalidateQueries({
+                            queryKey: ['admin', 'teams'],
+                          }),
+                          queryClient.invalidateQueries({
+                            queryKey: ['admin', 'employees'],
+                          }),
+                        ]);
+                        setAddTeamModalOpen(false);
+                      } catch (err) {
+                        setTeamActionError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Could not add employee to team.',
+                        );
+                        setAddTeamModalOpen(false);
+                      } finally {
+                        setAddingTeamId(null);
+                      }
+                    }}
+                    style={styles.modalTeamRow}>
+                    <AppText variant="bodyMedium">{t.name}</AppText>
+                    <AppText variant="caption" color="textSecondary">
+                      {t.activeMemberCount} members
+                    </AppText>
+                  </Pressable>
+                ))
+              )}
+            </ScrollView>
+            <AppButton
+              label="Close"
+              variant="secondary"
+              onPress={() => setAddTeamModalOpen(false)}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Confirm Remove from Team */}
+      <ConfirmModal
+        visible={Boolean(membershipToRemove)}
+        title={`Remove from ${membershipToRemove?.teamName ?? 'team'}?`}
+        message={
+          membershipToRemove?.isTeamLead
+            ? `${employee.fullName} is currently the Team Lead of ${membershipToRemove.teamName}. Appoint a replacement or clear the Team Lead before removing them.`
+            : `Remove ${employee.fullName} from ${membershipToRemove?.teamName}? Historical membership records remain preserved.`
+        }
+        confirmLabel="Remove"
+        destructive
+        onCancel={() => setMembershipToRemove(null)}
+        onConfirm={async () => {
+          const target = membershipToRemove;
+          setMembershipToRemove(null);
+          if (!target) return;
+          setTeamActionError(undefined);
+          try {
+            await removeAdminTeamMember(target.teamId, employee.id);
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: queryKeys.adminEmployeeTeams(employeeId),
+              }),
+              queryClient.invalidateQueries({
+                queryKey: queryKeys.adminEmployeeDetail(employeeId),
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ['admin', 'teams'],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ['admin', 'employees'],
+              }),
+            ]);
+          } catch (err) {
+            setTeamActionError(
+              err instanceof Error
+                ? err.message
+                : 'Unable to remove employee from team.',
+            );
+          }
         }}
       />
     </View>
@@ -263,4 +570,81 @@ const styles = StyleSheet.create({
   callBtn: { marginBottom: spacing.xl },
   sectionTitle: { marginBottom: spacing.sm },
   stack: { gap: spacing.sm },
+  errorBanner: { borderColor: colors.error, marginBottom: spacing.sm },
+  teamsCard: { marginBottom: spacing.md, gap: spacing.sm },
+  teamsCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  teamsTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  teamsHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  inlineHeaderAction: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  primaryHighlight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    backgroundColor: colors.statusSubmittedBg,
+    alignSelf: 'flex-start',
+  },
+  teamItemsList: { gap: spacing.xs },
+  teamItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+    paddingTop: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  teamItemInfo: { flex: 1 },
+  teamItemBadges: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  leadPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentSoft,
+  },
+  primaryPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: colors.statusSubmittedBg,
+  },
+  makePrimaryBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.accentSage,
+  },
+  removeTeamBtn: { padding: 4 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: colors.backdrop,
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalSheet: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    maxHeight: '75%',
+    gap: spacing.sm,
+  },
+  modalList: { maxHeight: 280 },
+  modalTeamRow: {
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing.xs,
+  },
 });

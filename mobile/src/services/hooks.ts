@@ -6,11 +6,30 @@ import {
   fetchAdminEmployeeAvailabilityDetail,
   fetchMyAvailability,
   fetchMyBreakHistory,
+  goOffline,
+  goOnline,
   markMyAvailabilityAvailable,
   returnFromBreak,
   startMyBreak,
   StartBreakPayload,
 } from './availabilityService';
+import {
+  cancelAdminMeeting,
+  checkAdminMeetingConflicts,
+  CheckMeetingConflictsPayload,
+  completeAdminMeeting,
+  createAdminMeeting,
+  CreateMeetingPayload,
+  getMeetingCalendar,
+  getMeetingDetails,
+  listAdminMeetings,
+  listEmployeeMeetings,
+  ListMeetingsParams,
+  MeetingCalendarParams,
+  updateAdminMeeting,
+  updateAdminMeetingParticipants,
+  UpdateMeetingPayload,
+} from './meetingsService';
 import {
   acknowledgeBuzzerCall,
   cancelBuzzerCall,
@@ -33,6 +52,25 @@ import {
   updateEmployee,
   UpdateEmployeeInput,
 } from './employeesService';
+import {
+  addAdminTeamMembers,
+  assignAdminTeamLead,
+  createAdminTeam,
+  CreateTeamPayload,
+  getAdminEmployeeTeamHistory,
+  getAdminEmployeeTeams,
+  getAdminTeamDetails,
+  getAdminTeamHistory,
+  getEmployeeMyTeams,
+  listAdminTeamMembers,
+  listAdminTeams,
+  ListTeamsParams,
+  removeAdminTeamMember,
+  setAdminEmployeePrimaryTeam,
+  updateAdminTeam,
+  UpdateTeamPayload,
+  updateAdminTeamStatus,
+} from './teamsService';
 import {
   getNotificationPreferences,
   listNotifications,
@@ -92,6 +130,7 @@ import {
   getAdminOrgMonthlyReport,
   getAdminOrgStatusDistribution,
   getAdminOrgTaskTrends,
+  getAdminTeamAnalytics,
   getAdminWorkloadDistribution,
   getEmployeeOwnOrgAnalytics,
   getPersonalAnalyticsSummary,
@@ -108,15 +147,19 @@ import { queryKeys } from './queryKeys';
 import { TaskPriority, TaskStatus } from '../types/domain';
 import {
   approveTaskSubmission,
+  cancelAssignmentGroup,
   cancelTask,
   changeTaskDeadline,
   createAdminTask,
   CreateTaskPayload,
   getAdminActivity,
+  getAdminAssignmentGroupDetails,
   getAdminDashboard,
   getAdminTaskDetails,
+  getEmployeeAssignmentGroupDetails,
   getEmployeeDashboard,
   getEmployeeTaskDetails,
+  listAdminAssignmentGroups,
   listAdminTasks,
   listEmployeeSubmissions,
   listEmployeeTasks,
@@ -125,6 +168,7 @@ import {
   ManageAssignmentsPayload,
   reassignTask,
   rejectTaskSubmission,
+  removeAssignmentGroupParticipant,
   startEmployeeTask,
   submitEmployeeWork,
   SubmitWorkPayload,
@@ -169,6 +213,7 @@ export function useCreateEmployeeMutation() {
     mutationFn: (input: CreateEmployeeInput) => createEmployee(input),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'employees'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'teams'] });
       qc.invalidateQueries({ queryKey: queryKeys.adminDashboard });
     },
   });
@@ -227,6 +272,10 @@ export function useCreateTaskMutation() {
       qc.invalidateQueries({ queryKey: ['admin', 'tasks'] });
       qc.invalidateQueries({ queryKey: queryKeys.adminDashboard });
       qc.invalidateQueries({ queryKey: ['admin', 'activity'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'assignment-groups'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'analytics'] });
+      qc.invalidateQueries({ queryKey: ['employee', 'tasks'] });
+      qc.invalidateQueries({ queryKey: ['chat'] });
     },
   });
 }
@@ -996,6 +1045,35 @@ export function useMarkAvailable() {
   });
 }
 
+export function useGoOnlineMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: goOnline,
+    onSuccess: data => {
+      qc.setQueryData(queryKeys.myAvailability, {
+        availability: data.availability,
+        activeBreak: data.activeBreak ?? null,
+      });
+      qc.invalidateQueries({ queryKey: queryKeys.myAvailability });
+    },
+  });
+}
+
+export function useGoOfflineMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: goOffline,
+    onSuccess: data => {
+      qc.setQueryData(queryKeys.myAvailability, prev => ({
+        availability: data.availability,
+        activeBreak:
+          (prev as { activeBreak?: unknown } | undefined)?.activeBreak ?? null,
+      }));
+      qc.invalidateQueries({ queryKey: queryKeys.myAvailability });
+    },
+  });
+}
+
 export function useStartBreak() {
   const qc = useQueryClient();
   return useMutation({
@@ -1040,5 +1118,319 @@ export function useAdminEmployeeAvailabilityDetail(
     ),
     queryFn: () => fetchAdminEmployeeAvailabilityDetail(employeeId, params),
     enabled: Boolean(employeeId),
+  });
+}
+
+// ============================================================================
+// Team Management & Employee Integration Hooks (Prompt 1)
+// ============================================================================
+
+export function useAdminTeams(params: ListTeamsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.adminTeams(params as Record<string, unknown>),
+    queryFn: () => listAdminTeams(params),
+  });
+}
+
+export function useAdminTeamDetail(teamId: string) {
+  return useQuery({
+    queryKey: queryKeys.adminTeamDetail(teamId),
+    queryFn: () => getAdminTeamDetails(teamId),
+    enabled: Boolean(teamId),
+  });
+}
+
+export function useAdminTeamMembers(teamId: string, includeInactive = false) {
+  return useQuery({
+    queryKey: queryKeys.adminTeamMembers(teamId, includeInactive),
+    queryFn: () => listAdminTeamMembers(teamId, includeInactive),
+    enabled: Boolean(teamId),
+  });
+}
+
+export function useAdminTeamHistory(teamId: string, page: number = 1) {
+  return useQuery({
+    queryKey: queryKeys.adminTeamHistory(teamId, page),
+    queryFn: () => getAdminTeamHistory(teamId, { page, limit: 30 }),
+    enabled: Boolean(teamId),
+  });
+}
+
+export function useAdminEmployeeTeams(employeeId: string) {
+  return useQuery({
+    queryKey: queryKeys.adminEmployeeTeams(employeeId),
+    queryFn: () => getAdminEmployeeTeams(employeeId),
+    enabled: Boolean(employeeId),
+  });
+}
+
+export function useAdminEmployeeTeamHistory(employeeId: string, page: number = 1) {
+  return useQuery({
+    queryKey: queryKeys.adminEmployeeTeamHistory(employeeId, page),
+    queryFn: () => getAdminEmployeeTeamHistory(employeeId, { page, limit: 30 }),
+    enabled: Boolean(employeeId),
+  });
+}
+
+export function useEmployeeMyTeams() {
+  return useQuery({
+    queryKey: queryKeys.employeeMyTeams,
+    queryFn: getEmployeeMyTeams,
+  });
+}
+
+function invalidateAllTeamCaches(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['admin', 'teams'] });
+  qc.invalidateQueries({ queryKey: ['admin', 'employees'] });
+  qc.invalidateQueries({ queryKey: ['admin', 'activity'] });
+  qc.invalidateQueries({ queryKey: queryKeys.employeeMyTeams });
+}
+
+export function useCreateTeamMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateTeamPayload) => createAdminTeam(payload),
+    onSuccess: () => {
+      invalidateAllTeamCaches(qc);
+    },
+  });
+}
+
+export function useUpdateTeamMutation(teamId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateTeamPayload) => updateAdminTeam(teamId, payload),
+    onSuccess: () => {
+      invalidateAllTeamCaches(qc);
+      qc.invalidateQueries({ queryKey: queryKeys.adminTeamDetail(teamId) });
+    },
+  });
+}
+
+export function useUpdateTeamStatusMutation(teamId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (status: 'ACTIVE' | 'INACTIVE') =>
+      updateAdminTeamStatus(teamId, status),
+    onSuccess: () => {
+      invalidateAllTeamCaches(qc);
+      qc.invalidateQueries({ queryKey: queryKeys.adminTeamDetail(teamId) });
+    },
+  });
+}
+
+export function useAddTeamMembersMutation(teamId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      employeeIds?: string[];
+      employeeId?: string;
+      makePrimary?: boolean;
+    }) => addAdminTeamMembers(teamId, payload),
+    onSuccess: () => {
+      invalidateAllTeamCaches(qc);
+      qc.invalidateQueries({ queryKey: queryKeys.adminTeamDetail(teamId) });
+    },
+  });
+}
+
+export function useRemoveTeamMemberMutation(teamId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (employeeId: string) => removeAdminTeamMember(teamId, employeeId),
+    onSuccess: () => {
+      invalidateAllTeamCaches(qc);
+      qc.invalidateQueries({ queryKey: queryKeys.adminTeamDetail(teamId) });
+    },
+  });
+}
+
+export function useAssignTeamLeadMutation(teamId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (leadEmployeeId: string | null) =>
+      assignAdminTeamLead(teamId, leadEmployeeId),
+    onSuccess: () => {
+      invalidateAllTeamCaches(qc);
+      qc.invalidateQueries({ queryKey: queryKeys.adminTeamDetail(teamId) });
+    },
+  });
+}
+
+export function useSetEmployeePrimaryTeamMutation(employeeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (teamId: string | null) =>
+      setAdminEmployeePrimaryTeam(employeeId, teamId),
+    onSuccess: () => {
+      invalidateAllTeamCaches(qc);
+      qc.invalidateQueries({ queryKey: queryKeys.adminEmployeeTeams(employeeId) });
+      qc.invalidateQueries({ queryKey: queryKeys.adminEmployeeDetail(employeeId) });
+    },
+  });
+}
+
+// Prompt 2: Team Task Assignment Groups & Team Analytics
+export function useAdminAssignmentGroups(params: { teamId?: string; page?: number; limit?: number } = {}) {
+  return useQuery({
+    queryKey: queryKeys.adminAssignmentGroups(params),
+    queryFn: () => listAdminAssignmentGroups(params),
+  });
+}
+
+export function useAdminAssignmentGroupDetail(groupId?: string) {
+  return useQuery({
+    queryKey: queryKeys.adminAssignmentGroupDetail(groupId ?? ''),
+    queryFn: () => getAdminAssignmentGroupDetails(groupId!),
+    enabled: Boolean(groupId),
+  });
+}
+
+export function useEmployeeAssignmentGroupDetail(groupId?: string) {
+  return useQuery({
+    queryKey: queryKeys.employeeAssignmentGroupDetail(groupId ?? ''),
+    queryFn: () => getEmployeeAssignmentGroupDetails(groupId!),
+    enabled: Boolean(groupId),
+  });
+}
+
+export function useCancelAssignmentGroupMutation(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason?: string) => cancelAssignmentGroup(groupId, reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.adminAssignmentGroupDetail(groupId) });
+      qc.invalidateQueries({ queryKey: ['admin', 'assignment-groups'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'tasks'] });
+      qc.invalidateQueries({ queryKey: queryKeys.adminDashboard });
+      qc.invalidateQueries({ queryKey: ['admin', 'analytics'] });
+      qc.invalidateQueries({ queryKey: ['chat'] });
+    },
+  });
+}
+
+export function useRemoveGroupParticipantMutation(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { employeeId: string; reason?: string }) =>
+      removeAssignmentGroupParticipant(groupId, payload.employeeId, payload.reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.adminAssignmentGroupDetail(groupId) });
+      qc.invalidateQueries({ queryKey: ['admin', 'assignment-groups'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'tasks'] });
+      qc.invalidateQueries({ queryKey: ['chat'] });
+    },
+  });
+}
+
+export function useAdminTeamAnalytics(params?: AnalyticsRangeParams) {
+  return useQuery({
+    queryKey: queryKeys.adminTeamAnalytics(params ? { ...params } : undefined),
+    queryFn: () => getAdminTeamAnalytics(params),
+  });
+}
+
+// Meetings Management (Prompt 1)
+export function useAdminMeetings(
+  params: ListMeetingsParams = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.adminMeetings({ ...params }),
+    queryFn: () => listAdminMeetings(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useEmployeeMeetings(
+  params: ListMeetingsParams = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.employeeMeetings({ ...params }),
+    queryFn: () => listEmployeeMeetings(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useMeetingCalendar(
+  params: MeetingCalendarParams = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.meetingCalendar({ ...params }),
+    queryFn: () => getMeetingCalendar(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useMeetingDetail(meetingId?: string) {
+  return useQuery({
+    queryKey: queryKeys.meetingDetail(meetingId ?? ''),
+    queryFn: () => getMeetingDetails(meetingId!),
+    enabled: Boolean(meetingId),
+  });
+}
+
+export function useCheckMeetingConflictsMutation() {
+  return useMutation({
+    mutationFn: (payload: CheckMeetingConflictsPayload) =>
+      checkAdminMeetingConflicts(payload),
+  });
+}
+
+export function useCreateMeetingMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateMeetingPayload) => createAdminMeeting(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+    },
+  });
+}
+
+export function useUpdateMeetingMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateMeetingPayload) =>
+      updateAdminMeeting(meetingId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useUpdateMeetingParticipantsMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { participantIds?: string[]; teamIds?: string[] }) =>
+      updateAdminMeetingParticipants(meetingId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useCancelMeetingMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason?: string | null) => cancelAdminMeeting(meetingId, reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useCompleteMeetingMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => completeAdminMeeting(meetingId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
   });
 }

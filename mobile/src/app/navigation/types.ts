@@ -16,13 +16,23 @@ export type AdminTabParamList = {
 
 export type AdminStackParamList = {
   AdminTabs: undefined;
-  CreateTask: { preselectedEmployeeId?: string } | undefined;
+  CreateTask: { preselectedEmployeeId?: string; preselectedTeamId?: string } | undefined;
   EditTask: { taskId: string };
   AdminTaskDetails: { taskId: string };
+  AssignmentGroupDetails: { groupId: string };
   SubmissionReview: { taskId: string };
+  MeetingCalendar: { initialDate?: string } | undefined;
+  ScheduleMeeting: { initialDate?: string } | undefined;
+  EditMeeting: { meetingId: string };
+  MeetingDetails: { meetingId: string };
   AddEmployee: undefined;
   EmployeeDetails: { employeeId: string };
   EmployeePerformance: { employeeId: string };
+  TeamList: undefined;
+  TeamDetails: { teamId: string };
+  CreateTeam: undefined;
+  EditTeam: { teamId: string };
+  TeamHistory: { teamId?: string; employeeId?: string; title?: string };
   AdminAvailability: undefined;
   AdminEmployeeAvailability: { employeeId: string };
   CallEmployee: { preselectedEmployeeId?: string } | undefined;
@@ -46,6 +56,7 @@ export type AdminStackParamList = {
   };
   TaskDiscussion: {
     taskId?: string;
+    assignmentGroupId?: string;
     conversationId?: string;
     title?: string;
     highlightMessageId?: string;
@@ -84,6 +95,9 @@ export type EmployeeStackParamList = {
   PersonalMonthlyReport: undefined;
   EmployeeOrgAnalytics: undefined;
   EmployeeBreakHistory: undefined;
+  MyTeams: undefined;
+  MeetingCalendar: { initialDate?: string } | undefined;
+  MeetingDetails: { meetingId: string };
   ChatInbox: { initialFilter?: 'ALL' | 'UNREAD' | 'DIRECT' | 'TASK' } | undefined;
   DirectChat: {
     conversationId?: string;
@@ -93,6 +107,7 @@ export type EmployeeStackParamList = {
   };
   TaskDiscussion: {
     taskId?: string;
+    assignmentGroupId?: string;
     conversationId?: string;
     title?: string;
     highlightMessageId?: string;

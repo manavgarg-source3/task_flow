@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '../../../app/store';
 import { AppCard, AppText, StatusPill } from '../../../components';
 import { AdminAvailabilitySummaryCard } from '../../availability/components/AdminAvailabilitySummaryCard';
+import { UpcomingMeetingsCard } from '../../meetings/components/UpcomingMeetingsCard';
 import { useChatUnreadSummary } from '../../chat/hooks/useChatQueries';
 import { formatUnreadBadge } from '../../chat/utils/chatHelpers';
 import { PersonalProductivityCard } from '../../personal/components/PersonalProductivityCard';
@@ -13,6 +14,7 @@ import {
   useAdminActivity,
   useAdminDashboard,
   useAdminEmployees,
+  useAdminMeetings,
   useAdminTasks,
   useNotifications,
 } from '../../../services/hooks';
@@ -26,6 +28,10 @@ export const AdminDashboardScreen: React.FC = () => {
   const { data: dashData } = useAdminDashboard();
   const { data: empData } = useAdminEmployees({ limit: 100 });
   const { data: taskData } = useAdminTasks({ limit: 100 });
+  const { data: meetingsData, isLoading: meetingsLoading } = useAdminMeetings({
+    view: 'upcoming',
+    limit: 5,
+  });
   const { data: activityData } = useAdminActivity(1);
   const { data: notifData } = useNotifications(1);
   const { data: chatUnreadData } = useChatUnreadSummary();
@@ -63,8 +69,8 @@ export const AdminDashboardScreen: React.FC = () => {
       {/* Editorial Header */}
       <View style={styles.headerRow}>
         <View style={styles.headerText}>
-          <AppText variant="caption" color="textSecondary">
-            Operations Overview
+          <AppText variant="caption" color="accentPrimary" numberOfLines={1}>
+            CAD · Computer Application Division
           </AppText>
           <AppText
             variant="display"
@@ -172,6 +178,19 @@ export const AdminDashboardScreen: React.FC = () => {
       {/* Live Team Availability Summary */}
       <AdminAvailabilitySummaryCard
         onPressViewAll={() => navigation.navigate('AdminAvailability')}
+      />
+
+      {/* Upcoming Meetings & Scheduling Shortcuts */}
+      <UpcomingMeetingsCard
+        role="ADMIN"
+        meetings={meetingsData?.meetings ?? []}
+        isLoading={meetingsLoading}
+        timeZone={meetingsData?.meta?.timeZone}
+        onPressCalendar={() => navigation.navigate('MeetingCalendar')}
+        onPressSchedule={() => navigation.navigate('ScheduleMeeting')}
+        onPressMeeting={meetingId =>
+          navigation.navigate('MeetingDetails', { meetingId })
+        }
       />
 
       {/* Operational Ledger */}

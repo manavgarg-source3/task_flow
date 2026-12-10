@@ -7,6 +7,7 @@ import {
   createOrGetDirectConversation,
   deleteConversationMessage,
   editConversationMessage,
+  getBatchConversation,
   getConversationDetails,
   getTaskConversation,
   getUnreadSummary,
@@ -98,6 +99,17 @@ export function useTaskConversation(
     queryKey: queryKeys.taskConversation(taskId ?? ''),
     queryFn: () => getTaskConversation(taskId!),
     enabled: Boolean(taskId) && enabled,
+  });
+}
+
+export function useBatchConversation(
+  groupId: string | undefined,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.batchConversation(groupId ?? ''),
+    queryFn: () => getBatchConversation(groupId!),
+    enabled: Boolean(groupId) && enabled,
   });
 }
 

@@ -177,6 +177,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs + 3,
     ...typography.body,
     color: colors.textPrimary,
+    textAlignVertical: 'center',
   },
   inputDisabled: {
     opacity: 0.6,

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   Pressable,
   StyleSheet,
   View,
@@ -85,6 +86,19 @@ export const MessageList: React.FC<MessageListProps> = ({
       }
     }
   }, [highlightedMessageId, timelineItems]);
+
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      if (!highlightedMessageId && timelineItems.length > 0) {
+        setTimeout(() => {
+          listRef.current?.scrollToEnd({ animated: true });
+        }, 80);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [highlightedMessageId, timelineItems.length]);
 
   useEffect(() => {
     if (highlightedMessageId || timelineItems.length === 0) {

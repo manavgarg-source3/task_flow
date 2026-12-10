@@ -170,11 +170,7 @@ export function getOccurrenceStatusStyle(
 }
 
 export function getDeviceTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
+  return 'Asia/Kolkata';
 }
 
 export function validateRecurrenceFormInput(input: {

@@ -26,7 +26,8 @@ export type SystemTaskEventType =
   | 'PRIORITY_CHANGED'
   | 'TASK_SUBMITTED'
   | 'TASK_APPROVED'
-  | 'TASK_REJECTED';
+  | 'TASK_REJECTED'
+  | 'TASK_CANCELLED';
 
 export interface SystemTaskEventMetadata {
   eventType: SystemTaskEventType;
@@ -63,7 +64,25 @@ export interface ChatTaskSummary {
   status: TaskStatus;
   priority: TaskPriority;
   submissionDeadline: string;
+  executionMode?: 'SINGLE' | 'COLLABORATIVE' | 'INDIVIDUAL';
+  sourceTeamId?: string | null;
+  sourceTeamName?: string | null;
+  assignmentGroupId?: string | null;
   assignee: ChatParticipantProfile | null;
+}
+
+export interface ChatAssignmentGroupSummary {
+  id: string;
+  title: string;
+  executionMode: 'SINGLE' | 'COLLABORATIVE' | 'INDIVIDUAL';
+  sourceTeamId: string | null;
+  sourceTeamName: string | null;
+  priority: TaskPriority;
+  submissionDeadline: string;
+  cancelledAt: string | null;
+  taskLead: ChatParticipantProfile | null;
+  participantCount: number;
+  tasksCount: number;
 }
 
 export interface ChatLastMessage {
@@ -80,12 +99,14 @@ export interface ChatConversation {
   id: string;
   type: ConversationType;
   taskId: string | null;
+  assignmentGroupId?: string | null;
   lastMessageAt: string | null;
   lastReadAt: string | null;
   unreadCount: number;
   otherParticipant: ChatParticipantProfile | null;
   participants: ChatConversationParticipant[];
   task: ChatTaskSummary | null;
+  assignmentGroup?: ChatAssignmentGroupSummary | null;
   lastMessage: ChatLastMessage | null;
   createdAt: string;
   updatedAt: string;

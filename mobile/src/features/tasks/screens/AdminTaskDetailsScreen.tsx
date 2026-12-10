@@ -117,7 +117,25 @@ export const AdminTaskDetailsScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.badgesRow}>
           <StatusPill status={task.status} />
-          <PriorityPill priority={task.priority} />
+          <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }}>
+            {task.sourceTeamName ? (
+              <View style={styles.teamBadge}>
+                <AppText variant="micro" color="accentPrimary">
+                  {task.sourceTeamName}
+                </AppText>
+              </View>
+            ) : null}
+            {task.executionMode && task.executionMode !== 'SINGLE' ? (
+              <View style={styles.modeBadge}>
+                <AppText variant="micro" color="textSecondary">
+                  {task.executionMode === 'COLLABORATIVE'
+                    ? 'Collaborative'
+                    : 'Individual Batch'}
+                </AppText>
+              </View>
+            ) : null}
+            <PriorityPill priority={task.priority} />
+          </View>
         </View>
 
         <AppText variant="h1" style={styles.title}>
@@ -186,7 +204,11 @@ export const AdminTaskDetailsScreen: React.FC = () => {
         {/* Description & Instructions */}
         <View style={styles.section}>
           <AppButton
-            label="Open Task Discussion"
+            label={
+              task.executionMode === 'COLLABORATIVE' && task.sourceTeamName
+                ? 'Open Team Task Discussion'
+                : 'Open Task Discussion'
+            }
             variant="secondary"
             leftIcon={
               <MessageSquare
@@ -203,6 +225,18 @@ export const AdminTaskDetailsScreen: React.FC = () => {
             }
             style={styles.discussionBtn}
           />
+          {task.assignmentGroupId ? (
+            <AppButton
+              label="View Batch & Immutable Snapshot"
+              variant="secondary"
+              onPress={() =>
+                navigation.navigate('AssignmentGroupDetails', {
+                  groupId: task.assignmentGroupId!,
+                })
+              }
+              style={styles.discussionBtn}
+            />
+          ) : null}
           <AppText variant="h2" style={styles.sectionTitle}>
             Description
           </AppText>
@@ -248,7 +282,7 @@ export const AdminTaskDetailsScreen: React.FC = () => {
                     <View style={{ flex: 1 }}>
                       <AppText variant="bodyMedium">
                         {member.employee?.fullName ?? 'Employee'}
-                        {member.assignmentRole === 'LEAD' ? ' · Team Lead' : ''}
+                        {member.assignmentRole === 'LEAD' ? ' · Task Lead' : ''}
                       </AppText>
                       <AppText variant="micro" color="textSecondary">
                         {member.employee?.jobTitle ?? member.assignmentRole} ·{' '}
@@ -441,7 +475,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
     marginBottom: spacing.sm,
+  },
+  teamBadge: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentSoft,
+  },
+  modeBadge: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    backgroundColor: colors.bgSecondary,
   },
   title: { marginBottom: spacing.xs },
   overdueRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },

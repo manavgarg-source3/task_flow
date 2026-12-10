@@ -24,6 +24,7 @@ import {
   formatOverdueLabel,
   formatShortDate,
   formatShortDateTime,
+  isCollaborativeNonLead,
 } from '../../../utils/taskLifecycle';
 import {
   useEmployeeTaskDetail,
@@ -70,6 +71,7 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
   }
 
   const isOverdue = computeIsOverdue(task);
+  const nonLeadCollaborator = isCollaborativeNonLead(task, employeeId);
   const latestRejected =
     task.status === 'REJECTED'
       ? taskSubmissions.find(s => s.decision === 'REJECTED')
@@ -100,7 +102,25 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.badgesRow}>
           <StatusPill status={task.status} />
-          <PriorityPill priority={task.priority} />
+          <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }}>
+            {task.sourceTeamName ? (
+              <View style={styles.teamBadge}>
+                <AppText variant="micro" color="accentPrimary">
+                  {task.sourceTeamName}
+                </AppText>
+              </View>
+            ) : null}
+            {task.executionMode && task.executionMode !== 'SINGLE' ? (
+              <View style={styles.modeBadge}>
+                <AppText variant="micro" color="textSecondary">
+                  {task.executionMode === 'COLLABORATIVE'
+                    ? 'Collaborative'
+                    : 'Individual Batch'}
+                </AppText>
+              </View>
+            ) : null}
+            <PriorityPill priority={task.priority} />
+          </View>
         </View>
 
         <AppText variant="h1" style={styles.title}>
@@ -173,7 +193,11 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
 
         <View style={styles.section}>
           <AppButton
-            label="Open Task Discussion"
+            label={
+              task.executionMode === 'COLLABORATIVE' && task.sourceTeamName
+                ? 'Open Team Task Discussion'
+                : 'Open Task Discussion'
+            }
             variant="secondary"
             leftIcon={
               <MessageSquare
@@ -190,6 +214,26 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
             }
             style={styles.discussionBtn}
           />
+          {task.executionMode === 'INDIVIDUAL' && task.assignmentGroupId ? (
+            <AppButton
+              label="Open Team Batch Discussion"
+              variant="secondary"
+              leftIcon={
+                <MessageSquare
+                  size={16}
+                  color={colors.accentPrimary}
+                  strokeWidth={1.75}
+                />
+              }
+              onPress={() =>
+                navigation.navigate('TaskDiscussion', {
+                  assignmentGroupId: task.assignmentGroupId!,
+                  title: task.title,
+                })
+              }
+              style={styles.discussionBtn}
+            />
+          ) : null}
           <AppText variant="h2" style={styles.sectionTitle}>
             Description
           </AppText>
@@ -249,6 +293,33 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
           )}
         </View>
 
+        {task.assignments && task.assignments.length > 0 ? (
+          <View style={styles.section}>
+            <AppText variant="h2" style={styles.sectionTitle}>
+              Participants ({task.assignments.length})
+            </AppText>
+            <View style={styles.stack}>
+              {task.assignments.map(member => (
+                <AppCard key={member.id} variant="surface">
+                  <View style={styles.participantRow}>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="bodyMedium">
+                        {member.employee?.fullName ?? 'Employee'}
+                        {member.assignmentRole === 'LEAD' ? ' · Task Lead' : ''}
+                      </AppText>
+                      <AppText variant="micro" color="textSecondary">
+                        {member.employee?.jobTitle ?? member.assignmentRole} ·{' '}
+                        {member.progressPercent}%
+                      </AppText>
+                    </View>
+                    <StatusPill status={member.status} />
+                  </View>
+                </AppCard>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
         <View style={styles.section}>
           <AppText variant="h2" style={styles.sectionTitle}>
             Activity History
@@ -301,6 +372,21 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
               }}
             />
           </View>
+        ) : canEmployeeUpdateProgress(task, employeeId) && nonLeadCollaborator ? (
+          <View style={styles.startActionWrap}>
+            <AppButton
+              label="Continue Task"
+              variant="secondary"
+              onPress={() =>
+                navigation.navigate('ProgressUpdate', { taskId: task.id })
+              }
+            />
+            <AppCard variant="sand" style={styles.lockedBanner}>
+              <AppText variant="caption" color="textSecondary" align="center">
+                Collaborative Task — Only the designated Task Lead submits the shared work.
+              </AppText>
+            </AppCard>
+          </View>
         ) : canEmployeeSubmit(task, employeeId) ? (
           <View style={styles.dualActions}>
             {canEmployeeUpdateProgress(task, employeeId) ? (
@@ -350,7 +436,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
     marginBottom: spacing.sm,
+  },
+  teamBadge: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentSoft,
+  },
+  modeBadge: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    backgroundColor: colors.bgSecondary,
+  },
+  participantRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   title: { marginBottom: spacing.xs },
   overdueRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },

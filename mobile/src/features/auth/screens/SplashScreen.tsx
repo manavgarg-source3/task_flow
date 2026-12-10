@@ -10,6 +10,11 @@ export const SplashScreen: React.FC = () => {
       <View style={styles.brandMark}>
         <CheckSquare size={28} color={colors.surface} strokeWidth={1.75} />
       </View>
+      <View style={styles.divisionBadge}>
+        <AppText variant="micro" color="accentPrimary" style={styles.divisionText}>
+          CAD · COMPUTER APPLICATION DIVISION
+        </AppText>
+      </View>
       <AppText variant="display" color="textPrimary" style={styles.title}>
         TaskFlow
       </AppText>
@@ -44,6 +49,17 @@ const styles = StyleSheet.create({
   },
   title: {
     marginBottom: spacing.xxs,
+  },
+  divisionBadge: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.full,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    marginBottom: spacing.xs,
+  },
+  divisionText: {
+    fontWeight: '700',
+    letterSpacing: 0.6,
   },
   subtitle: {
     marginBottom: spacing.xl,

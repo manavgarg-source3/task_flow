@@ -48,6 +48,7 @@ export function formatShortDateTime(iso: string): string {
     return iso;
   }
   return date.toLocaleString('en-US', {
+    timeZone: 'Asia/Kolkata',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -61,6 +62,7 @@ export function formatShortDate(iso: string): string {
     return iso;
   }
   return date.toLocaleDateString('en-US', {
+    timeZone: 'Asia/Kolkata',
     month: 'short',
     day: 'numeric',
   });
@@ -98,7 +100,29 @@ export function canEmployeeUpdateProgress(
   );
 }
 
+export function getCollaborativeLeadId(task: TaskRecord): string | null {
+  const lead = task.assignments?.find(a => a.assignmentRole === 'LEAD');
+  return lead?.employeeId ?? null;
+}
+
+export function isCollaborativeNonLead(
+  task: TaskRecord,
+  employeeId: string,
+): boolean {
+  if (task.executionMode !== 'COLLABORATIVE') {
+    return false;
+  }
+  const leadId = getCollaborativeLeadId(task);
+  if (!leadId) {
+    return task.myAssignment ? task.myAssignment.assignmentRole !== 'LEAD' : false;
+  }
+  return leadId !== employeeId;
+}
+
 export function canEmployeeSubmit(task: TaskRecord, employeeId: string): boolean {
+  if (isCollaborativeNonLead(task, employeeId)) {
+    return false;
+  }
   const status = getEffectiveEmployeeStatus(task);
   return (
     isEmployeeAssigned(task, employeeId) &&

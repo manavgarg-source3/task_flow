@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Pressable,
   StyleSheet,
   View,
@@ -17,6 +16,7 @@ import {
 } from '../../../components';
 import { colors, radius, spacing, touchTarget } from '../../../theme';
 import { ChatEmptyState } from '../components/ChatEmptyState';
+import { ChatKeyboardContainer } from '../components/ChatKeyboardContainer';
 import { ChatPresenceIndicator } from '../components/ChatPresenceIndicator';
 import { ChatTypingIndicator } from '../components/ChatTypingIndicator';
 import { MessageActionMenu } from '../components/MessageActionMenu';
@@ -95,9 +95,7 @@ export const DirectChatScreen: React.FC = () => {
   const isDenied = controller.isAccessRevoked || createDirectMutation.isError;
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior="padding">
+    <ChatKeyboardContainer style={styles.root}>
       {/* Custom Warm Minimal Chat Header */}
       <View
         style={[
@@ -247,7 +245,7 @@ export const DirectChatScreen: React.FC = () => {
         onConfirm={controller.handleConfirmDelete}
         onCancel={() => controller.setConfirmDeleteMessage(null)}
       />
-    </KeyboardAvoidingView>
+    </ChatKeyboardContainer>
   );
 };
 

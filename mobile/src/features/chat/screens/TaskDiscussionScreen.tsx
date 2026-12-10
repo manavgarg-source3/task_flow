@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  KeyboardAvoidingView,
   Pressable,
   StyleSheet,
   View,
@@ -27,17 +26,22 @@ import { ApiClientError } from '../../../services/apiClient';
 import { colors, radius, spacing, touchTarget } from '../../../theme';
 import { formatShortDateTime } from '../../../utils/taskLifecycle';
 import { ChatEmptyState } from '../components/ChatEmptyState';
+import { ChatKeyboardContainer } from '../components/ChatKeyboardContainer';
 import { ChatTypingIndicator } from '../components/ChatTypingIndicator';
 import { MessageActionMenu } from '../components/MessageActionMenu';
 import { MessageComposer } from '../components/MessageComposer';
 import { MessageList } from '../components/MessageList';
-import { useTaskConversation } from '../hooks/useChatQueries';
+import {
+  useBatchConversation,
+  useTaskConversation,
+} from '../hooks/useChatQueries';
 import { useChatThreadController } from '../hooks/useChatThreadController';
 
 type TaskDiscussionRoute = RouteProp<
   {
     TaskDiscussion: {
       taskId?: string;
+      assignmentGroupId?: string;
       conversationId?: string;
       title?: string;
       highlightMessageId?: string;
@@ -56,8 +60,13 @@ export const TaskDiscussionScreen: React.FC = () => {
     params.taskId,
     Boolean(!params.conversationId && params.taskId),
   );
+  const batchConvQuery = useBatchConversation(
+    params.assignmentGroupId,
+    Boolean(!params.conversationId && !params.taskId && params.assignmentGroupId),
+  );
+  const lookupData = taskConvQuery.data ?? batchConvQuery.data;
   const resolvedConversationId =
-    params.conversationId ?? taskConvQuery.data?.id ?? undefined;
+    params.conversationId ?? lookupData?.id ?? undefined;
 
   const controller = useChatThreadController({
     conversationId: resolvedConversationId,
@@ -66,38 +75,46 @@ export const TaskDiscussionScreen: React.FC = () => {
     initialHighlightMessageId: params.highlightMessageId,
   });
 
-  const conversation = controller.conversation ?? taskConvQuery.data;
+  const conversation = controller.conversation ?? lookupData;
   const taskSummary = conversation?.task ?? null;
+  const batchSummary = conversation?.assignmentGroup ?? null;
   const resolvedTaskId = params.taskId ?? taskSummary?.id;
+  const resolvedGroupId = params.assignmentGroupId ?? batchSummary?.id;
 
-  const taskErr = taskConvQuery.error as ApiClientError | null;
+  const lookupErr = (taskConvQuery.error ?? batchConvQuery.error) as ApiClientError | null;
   const isDenied =
     controller.isAccessRevoked ||
-    taskErr?.status === 403 ||
-    taskErr?.status === 404 ||
-    taskErr?.code === 'FORBIDDEN' ||
-    taskErr?.code === 'NOT_FOUND';
+    lookupErr?.status === 403 ||
+    lookupErr?.status === 404 ||
+    lookupErr?.code === 'FORBIDDEN' ||
+    lookupErr?.code === 'NOT_FOUND';
 
   const activeParticipants = conversation?.participants ?? [];
   const headerSubtitle =
-    taskSummary?.title ?? params.title ?? 'Organization Task';
+    taskSummary?.title ??
+    batchSummary?.title ??
+    params.title ??
+    'Organization Task';
   const showReconnecting =
     controller.socketState === 'reconnecting' ||
     controller.socketState === 'disconnected';
 
   const handleOpenTaskDetails = () => {
-    if (!resolvedTaskId) return;
-    if (currentUser?.role === 'ADMIN') {
-      navigation.navigate('AdminTaskDetails', { taskId: resolvedTaskId });
-    } else {
-      navigation.navigate('EmployeeTaskDetails', { taskId: resolvedTaskId });
+    if (resolvedTaskId) {
+      if (currentUser?.role === 'ADMIN') {
+        navigation.navigate('AdminTaskDetails', { taskId: resolvedTaskId });
+      } else {
+        navigation.navigate('EmployeeTaskDetails', { taskId: resolvedTaskId });
+      }
+      return;
+    }
+    if (resolvedGroupId && currentUser?.role === 'ADMIN') {
+      navigation.navigate('AssignmentGroupDetails', { groupId: resolvedGroupId });
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior="padding">
+    <ChatKeyboardContainer style={styles.root}>
       <AppHeader
         title={isDenied ? 'Discussion Unavailable' : 'Task Discussion'}
         subtitle={isDenied ? undefined : headerSubtitle}
@@ -119,14 +136,14 @@ export const TaskDiscussionScreen: React.FC = () => {
                   <Search size={17} color={colors.textPrimary} strokeWidth={1.75} />
                 </Pressable>
               ) : null}
-              {resolvedTaskId ? (
+              {resolvedTaskId || (resolvedGroupId && currentUser?.role === 'ADMIN') ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="View task details"
+                  accessibilityLabel={resolvedTaskId ? 'View task details' : 'View batch details'}
                   onPress={handleOpenTaskDetails}
                   style={styles.viewTaskBtn}>
                   <AppText variant="micro" color="accentPrimary">
-                    View Task
+                    {resolvedTaskId ? 'View Task' : 'View Batch'}
                   </AppText>
                   <ExternalLink
                     size={13}
@@ -171,13 +188,16 @@ export const TaskDiscussionScreen: React.FC = () => {
             if (params.taskId && !params.conversationId) {
               taskConvQuery.refetch();
             }
+            if (params.assignmentGroupId && !params.taskId && !params.conversationId) {
+              batchConvQuery.refetch();
+            }
             controller.detailsQuery.refetch();
             controller.messagesQuery.refetch();
           }}
         />
       ) : (
         <View style={styles.body}>
-          {/* Sticky Task Context Banner */}
+          {/* Sticky Task or Batch Context Banner */}
           {taskSummary ? (
             <View style={styles.contextWrap}>
               <AppCard variant="sand" style={styles.contextCard}>
@@ -212,9 +232,52 @@ export const TaskDiscussionScreen: React.FC = () => {
                       strokeWidth={1.75}
                     />
                     <AppText variant="micro" color="textSecondary" numberOfLines={1}>
-                      {taskSummary.assignee
-                        ? `${taskSummary.assignee.fullName} · ${activeParticipants.length} active`
-                        : `${activeParticipants.length} participants`}
+                      {taskSummary.sourceTeamName
+                        ? `${taskSummary.sourceTeamName} · ${activeParticipants.length} active`
+                        : taskSummary.assignee
+                          ? `${taskSummary.assignee.fullName} · ${activeParticipants.length} active`
+                          : `${activeParticipants.length} participants`}
+                    </AppText>
+                  </View>
+                </View>
+              </AppCard>
+            </View>
+          ) : batchSummary ? (
+            <View style={styles.contextWrap}>
+              <AppCard variant="sand" style={styles.contextCard}>
+                <View style={styles.contextTopRow}>
+                  <AppText
+                    variant="bodyMedium"
+                    numberOfLines={2}
+                    style={styles.taskTitle}>
+                    {batchSummary.title}
+                  </AppText>
+                  <View style={styles.pillsRow}>
+                    <PriorityPill priority={batchSummary.priority} />
+                  </View>
+                </View>
+
+                <View style={styles.contextMetaRow}>
+                  <View style={styles.metaItem}>
+                    <Calendar
+                      size={12}
+                      color={colors.textSecondary}
+                      strokeWidth={1.75}
+                    />
+                    <AppText variant="micro" color="textSecondary">
+                      Due {formatShortDateTime(batchSummary.submissionDeadline)}
+                    </AppText>
+                  </View>
+                  <View style={styles.metaItem}>
+                    <Users
+                      size={12}
+                      color={colors.textSecondary}
+                      strokeWidth={1.75}
+                    />
+                    <AppText variant="micro" color="textSecondary" numberOfLines={1}>
+                      {batchSummary.sourceTeamName
+                        ? `${batchSummary.sourceTeamName} · Individual Batch · ${activeParticipants.length} active`
+                        : `Individual Batch · ${activeParticipants.length} active`}
                     </AppText>
                   </View>
                 </View>
@@ -230,6 +293,7 @@ export const TaskDiscussionScreen: React.FC = () => {
             unreadMessageIds={controller.unreadMessageIds}
             isLoading={
               taskConvQuery.isLoading ||
+              batchConvQuery.isLoading ||
               controller.detailsQuery.isLoading ||
               controller.messagesQuery.isLoading
             }
@@ -257,6 +321,7 @@ export const TaskDiscussionScreen: React.FC = () => {
             disabled={
               !resolvedConversationId ||
               taskConvQuery.isLoading ||
+              batchConvQuery.isLoading ||
               controller.detailsQuery.isLoading
             }
             isSubmitting={controller.isSubmitting}
@@ -287,7 +352,7 @@ export const TaskDiscussionScreen: React.FC = () => {
         onConfirm={controller.handleConfirmDelete}
         onCancel={() => controller.setConfirmDeleteMessage(null)}
       />
-    </KeyboardAvoidingView>
+    </ChatKeyboardContainer>
   );
 };
 

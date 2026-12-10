@@ -12,6 +12,7 @@ import { BuzzerCallScreen } from '../../features/buzzer/screens/BuzzerCallScreen
 import { NotificationCenterScreen } from '../../features/notifications/screens/NotificationCenterScreen';
 import { EmployeeOrgAnalyticsScreen } from '../../features/analytics/screens/EmployeeOrgAnalyticsScreen';
 import { EmployeeBreakHistoryScreen } from '../../features/availability/screens/EmployeeBreakHistoryScreen';
+import { EmployeeTeamsScreen } from '../../features/teams/screens/EmployeeTeamsScreen';
 import { PersonalAnalyticsScreen } from '../../features/analytics/screens/PersonalAnalyticsScreen';
 import { PersonalMonthlyReportScreen } from '../../features/analytics/screens/PersonalMonthlyReportScreen';
 import { PersonalCategoriesScreen } from '../../features/personal/screens/PersonalCategoriesScreen';
@@ -33,6 +34,8 @@ import { ProgressUpdateScreen } from '../../features/tasks/screens/ProgressUpdat
 import { RejectedTasksScreen } from '../../features/tasks/screens/RejectedTasksScreen';
 import { SubmissionHistoryScreen } from '../../features/tasks/screens/SubmissionHistoryScreen';
 import { WorkSubmissionScreen } from '../../features/tasks/screens/WorkSubmissionScreen';
+import { MeetingCalendarScreen } from '../../features/meetings/screens/MeetingCalendarScreen';
+import { MeetingDetailsScreen } from '../../features/meetings/screens/MeetingDetailsScreen';
 import { EmployeeStackParamList, EmployeeTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<EmployeeTabParamList>();
@@ -139,6 +142,9 @@ export const EmployeeNavigator: React.FC = () => {
         name="EmployeeBreakHistory"
         component={EmployeeBreakHistoryScreen}
       />
+      <Stack.Screen name="MyTeams" component={EmployeeTeamsScreen} />
+      <Stack.Screen name="MeetingCalendar" component={MeetingCalendarScreen} />
+      <Stack.Screen name="MeetingDetails" component={MeetingDetailsScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
       <Stack.Screen name="ChatInbox" component={ChatInboxScreen} />

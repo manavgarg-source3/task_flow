@@ -27,7 +27,20 @@ export type ActivityType =
   | 'WORK_RESUBMITTED'
   | 'BUZZER_SENT'
   | 'BUZZER_ACKNOWLEDGED'
-  | 'BUZZER_CANCELLED';
+  | 'BUZZER_CANCELLED'
+  | 'TEAM_CREATED'
+  | 'TEAM_UPDATED'
+  | 'TEAM_DEACTIVATED'
+  | 'TEAM_REACTIVATED'
+  | 'TEAM_MEMBER_ADDED'
+  | 'TEAM_MEMBER_REMOVED'
+  | 'TEAM_LEAD_APPOINTED'
+  | 'TEAM_LEAD_CHANGED'
+  | 'TEAM_LEAD_CLEARED'
+  | 'PRIMARY_TEAM_CHANGED'
+  | 'TEAM_TASK_BATCH_CREATED'
+  | 'TEAM_TASK_BATCH_CANCELLED'
+  | 'TASK_PARTICIPANT_REMOVED';
 
 export type BuzzerStatus =
   | 'PENDING'
@@ -86,6 +99,161 @@ export interface TaskSummary {
   referenceLinksCount?: number;
 }
 
+export type TeamStatus = 'ACTIVE' | 'INACTIVE';
+
+export type TeamMembershipEventType =
+  | 'TEAM_CREATED'
+  | 'TEAM_UPDATED'
+  | 'TEAM_DEACTIVATED'
+  | 'TEAM_REACTIVATED'
+  | 'MEMBER_ADDED'
+  | 'MEMBER_REMOVED'
+  | 'PRIMARY_SET'
+  | 'PRIMARY_CLEARED'
+  | 'LEAD_APPOINTED'
+  | 'LEAD_CHANGED'
+  | 'LEAD_CLEARED';
+
+export interface EmployeePrimaryTeamSummary {
+  id: string;
+  name: string;
+}
+
+export interface EmployeeTeamMembershipItem {
+  membershipId: string;
+  teamId: string;
+  teamName: string;
+  teamDescription?: string | null;
+  teamStatus: TeamStatus;
+  isPrimary: boolean;
+  isTeamLead: boolean;
+  joinedAt: string;
+  addedBy?: { id: string; fullName: string } | null;
+  leadEmployee?: { id: string; fullName: string } | null;
+  activeMemberCount?: number;
+}
+
+export interface OrganizationTeamListItem {
+  id: string;
+  name: string;
+  description: string | null;
+  status: TeamStatus;
+  leadEmployeeId: string | null;
+  createdById: string;
+  deactivatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  activeMemberCount: number;
+  leadEmployee: {
+    id: string;
+    fullName: string;
+    email: string;
+    jobTitle?: string | null;
+    isActive: boolean;
+  } | null;
+  createdBy: { id: string; fullName: string };
+}
+
+export interface TeamMemberItem {
+  membershipId: string;
+  employeeId: string;
+  isPrimary: boolean;
+  isActive: boolean;
+  isTeamLead: boolean;
+  joinedAt: string;
+  removedAt?: string | null;
+  employee: {
+    id: string;
+    fullName: string;
+    email: string;
+    jobTitle?: string | null;
+    isActive: boolean;
+  };
+  addedBy: { id: string; fullName: string };
+  removedBy?: { id: string; fullName: string } | null;
+  availability?: {
+    workStatus: AvailabilityStatus;
+    connectionStatus: ConnectionPresenceStatus;
+    lastSeenAt: string | null;
+    statusUpdatedAt: string | null;
+    sessionStartedAt: string | null;
+    lastHeartbeatAt: string | null;
+    activeBreak: ActiveBreakRecord | null;
+  };
+}
+
+export interface TeamMembershipEventItem {
+  id: string;
+  eventType: TeamMembershipEventType;
+  previousValue?: string | null;
+  newValue?: string | null;
+  metadata?: Record<string, unknown> | null;
+  createdAt: string;
+  actor: { id: string; fullName: string };
+  employee?: { id: string; fullName: string; email?: string } | null;
+  team?: { id: string; name: string } | null;
+  membership?: {
+    id: string;
+    joinedAt: string;
+    removedAt?: string | null;
+    isActive: boolean;
+    isPrimary: boolean;
+  } | null;
+}
+
+export interface TeamDetailResponse {
+  team: {
+    id: string;
+    name: string;
+    description: string | null;
+    status: TeamStatus;
+    leadEmployeeId: string | null;
+    leadEmployee: {
+      id: string;
+      fullName: string;
+      email: string;
+      jobTitle?: string | null;
+      isActive: boolean;
+    } | null;
+    createdBy: { id: string; fullName: string };
+    deactivatedBy?: { id: string; fullName: string } | null;
+    deactivatedAt?: string | null;
+    createdAt: string;
+    updatedAt: string;
+    activeMemberCount: number;
+    historicalMemberCount: number;
+  };
+  members: TeamMemberItem[];
+  recentHistory: TeamMembershipEventItem[];
+}
+
+export interface EmployeeTeamHistoryStint {
+  id: string;
+  teamId: string;
+  isPrimary: boolean;
+  isActive: boolean;
+  isTeamLead: boolean;
+  joinedAt: string;
+  removedAt?: string | null;
+  team: {
+    id: string;
+    name: string;
+    status: TeamStatus;
+    leadEmployeeId: string | null;
+  };
+  addedBy: { id: string; fullName: string };
+  removedBy?: { id: string; fullName: string } | null;
+  availability?: {
+    workStatus: AvailabilityStatus;
+    connectionStatus: ConnectionPresenceStatus;
+    lastSeenAt: string | null;
+    statusUpdatedAt: string | null;
+    sessionStartedAt: string | null;
+    lastHeartbeatAt: string | null;
+    activeBreak: ActiveBreakRecord | null;
+  };
+}
+
 export interface EmployeeRecord {
   id: string;
   fullName: string;
@@ -94,6 +262,17 @@ export interface EmployeeRecord {
   jobTitle: string;
   isActive: boolean;
   joinedAtLabel: string;
+  createdAt?: string;
+  teamsCount?: number;
+  primaryTeam?: EmployeePrimaryTeamSummary | null;
+  isTeamLead?: boolean;
+  teams?: Array<
+    EmployeeTeamMembershipItem & {
+      id?: string;
+      name?: string;
+    }
+  >;
+  availability?: UserProfile['availability'];
 }
 
 export interface TaskAssignmentRecord {
@@ -126,6 +305,165 @@ export interface TeamOverview {
   approved: number;
 }
 
+export type AssignmentTargetType =
+  | 'INDIVIDUAL_EMPLOYEE'
+  | 'MULTIPLE_EMPLOYEES'
+  | 'ENTIRE_TEAM';
+
+export type TaskExecutionMode = 'SINGLE' | 'COLLABORATIVE' | 'INDIVIDUAL';
+
+export interface TeamMembershipSnapshotRecord {
+  id: string;
+  employeeId: string;
+  teamId?: string | null;
+  teamNameAtAssignment?: string | null;
+  membershipId?: string | null;
+  taskId?: string | null;
+  taskRole: AssignmentRole;
+  wasTeamLeadAtAssignment: boolean;
+  isActiveParticipant: boolean;
+  removedFromTaskAt?: string | null;
+  removedFromTaskBy?: { id: string; fullName: string } | null;
+  capturedAt: string;
+  employee?: {
+    id: string;
+    fullName: string;
+    email?: string;
+    jobTitle?: string | null;
+    isActive?: boolean;
+  };
+  task?: {
+    id: string;
+    title: string;
+    status: TaskStatus;
+    progressPercent?: number | null;
+    submissionDeadline: string;
+    isOverdue?: boolean;
+  } | null;
+}
+
+export interface TaskAssignmentGroupSummary {
+  id: string;
+  targetType: AssignmentTargetType;
+  executionMode: TaskExecutionMode;
+  sourceTeamId?: string | null;
+  sourceTeamName?: string | null;
+  title: string;
+  description?: string;
+  priority: TaskPriority;
+  startDate?: string;
+  submissionDeadline: string;
+  statusSnapshotAt: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  taskLeadId?: string | null;
+  taskLead?: { id: string; fullName: string; jobTitle?: string | null } | null;
+  conversation?: { id: string } | null;
+  conversationId?: string | null;
+  snapshotCount?: number;
+  tasksCount?: number;
+  createdAt?: string;
+  statusRollup?: {
+    approved: number;
+    submitted: number;
+    inProgress: number;
+    notStarted: number;
+    rejected: number;
+    cancelled: number;
+    overdue: number;
+  };
+}
+
+export interface AdminAssignmentGroupDetailResponse {
+  assignmentGroup: TaskAssignmentGroupSummary & {
+    currentTeam?: { id: string; name: string; status: TeamStatus } | null;
+    createdBy?: { id: string; fullName: string; email?: string };
+  };
+  snapshots: TeamMembershipSnapshotRecord[];
+  tasks: Array<{
+    id: string;
+    title: string;
+    status: TaskStatus;
+    priority: TaskPriority;
+    submissionDeadline: string;
+    progressPercent?: number | null;
+    isOverdue: boolean;
+    assignee: { id: string; fullName: string; email: string; jobTitle?: string | null };
+    submissions?: Array<{
+      id: string;
+      version: number;
+      decision: SubmissionDecision;
+      submittedAt: string;
+      isLateSubmission: boolean;
+    }>;
+  }>;
+}
+
+export interface EmployeeAssignmentGroupDetailResponse {
+  assignmentGroup: TaskAssignmentGroupSummary;
+  participants: Array<{
+    id: string;
+    employeeId: string;
+    taskId?: string | null;
+    taskRole: AssignmentRole;
+    wasTeamLeadAtAssignment: boolean;
+    employee: { id: string; fullName: string; jobTitle?: string | null };
+  }>;
+  myTask: {
+    id: string;
+    title: string;
+    status: TaskStatus;
+    progressPercent?: number | null;
+    submissionDeadline: string;
+  } | null;
+}
+
+export interface AdminTeamAnalyticsResponse {
+  domain: 'ORGANIZATION_TEAM_ANALYTICS_ONLY';
+  period: { preset: string; label: string; from: string; to: string };
+  summary: {
+    totalActiveTeams: number;
+    totalTeamMembers: number;
+    totalActiveTeamMemberships: number;
+    teamTasksAssigned: number;
+    collaborativeTaskCount: number;
+    individualTaskInstanceCount: number;
+    individualBatchCount: number;
+    approvedCount: number;
+    inProgressCount: number;
+    pendingCount: number;
+    overdueCount: number;
+    onTimeCompletionRate: number | null;
+    avgCompletionDurationHours: number | null;
+    avgReviewTurnaroundHours: number | null;
+  };
+  teams: Array<{
+    teamId: string;
+    teamName: string;
+    isTeamActive: boolean;
+    currentActiveMembers: number;
+    leadName: string | null;
+    teamTasksAssigned: number;
+    collaborativeTaskCount: number;
+    individualTaskInstanceCount: number;
+    individualBatchCount: number;
+    approvedCount: number;
+    inProgressCount: number;
+    pendingCount: number;
+    overdueCount: number;
+    onTimeCompletionRate: number | null;
+  }>;
+  employeeWorkload: Array<{
+    employeeId: string;
+    fullName: string;
+    jobTitle: string | null;
+    collaborativeParticipations: number;
+    individualInstances: number;
+    approvedCount: number;
+    overdueCount: number;
+  }>;
+}
+
 export interface TaskRecord {
   id: string;
   title: string;
@@ -133,6 +471,12 @@ export interface TaskRecord {
   instructions?: string;
   status: TaskStatus;
   priority: TaskPriority;
+  executionMode?: TaskExecutionMode;
+  sourceTeamId?: string | null;
+  sourceTeamName?: string | null;
+  assignmentGroupId?: string | null;
+  assignmentGroup?: TaskAssignmentGroupSummary | null;
+  snapshots?: TeamMembershipSnapshotRecord[];
   startDateIso: string;
   deadlineIso: string;
   assignedAtLabel: string;
@@ -182,9 +526,12 @@ export interface TaskActivityRecord {
 
 export interface NotificationRecord {
   id: string;
-  recipientRole: UserRole;
-  recipientId: string;
-  taskId?: string;
+  recipientRole?: UserRole;
+  recipientId?: string;
+  taskId?: string | null;
+  meetingId?: string | null;
+  teamId?: string | null;
+  assignmentGroupId?: string | null;
   type:
     | 'TASK_ASSIGNED'
     | 'DEADLINE_APPROACHING'
@@ -198,12 +545,26 @@ export interface NotificationRecord {
     | 'WORK_SUBMITTED'
     | 'DEADLINE_MISSED'
     | 'WORK_RESUBMITTED'
-    | 'BUZZER_CALL';
+    | 'BUZZER_CALL'
+    | 'MEETING_SCHEDULED'
+    | 'MEETING_RESCHEDULED'
+    | 'MEETING_CANCELLED'
+    | 'MEETING_REMINDER'
+    | 'MEETING_INVITATION_UPDATED'
+    | 'MEETING_PARTICIPANT_REMOVED'
+    | 'TEAM_MEMBER_ADDED'
+    | 'TEAM_MEMBER_REMOVED'
+    | 'TEAM_LEAD_APPOINTED'
+    | 'TEAM_LEAD_CHANGED'
+    | 'TEAM_STATUS_CHANGED'
+    | string;
   title: string;
   body: string;
   timestampLabel: string;
   group: 'Today' | 'Yesterday' | 'Earlier';
   isRead: boolean;
+  metadata?: Record<string, unknown> | null;
+  createdAt?: string;
 }
 
 export interface NotificationPreferences {
@@ -232,6 +593,21 @@ export interface UserProfile {
   role: UserRole;
   jobTitle?: string;
   mustChangePassword?: boolean;
+  teams?: Array<{
+    id: string;
+    name: string;
+    isPrimary: boolean;
+    isTeamLead: boolean;
+  }>;
+  availability?: {
+    workStatus: AvailabilityStatus;
+    connectionStatus: ConnectionPresenceStatus;
+    lastSeenAt: string | null;
+    statusUpdatedAt: string | null;
+    sessionStartedAt: string | null;
+    lastHeartbeatAt: string | null;
+    activeBreak: ActiveBreakRecord | null;
+  };
 }
 
 export type PersonalTaskStatus =
@@ -691,14 +1067,18 @@ export interface AdminOrgMonthlyReportResponse {
 }
 
 export type AvailabilityStatus = 'UNCONFIRMED' | 'AVAILABLE' | 'ON_BREAK';
-export type ConnectionPresenceStatus = 'ONLINE' | 'OFFLINE';
+export type ConnectionPresenceStatus = 'ONLINE' | 'OFFLINE' | 'CONNECTION_LOST';
 export type BreakType = 'LUNCH' | 'TEA_BREAK' | 'PERSONAL' | 'OTHER';
 export type BreakSessionStatus = 'ACTIVE' | 'COMPLETED';
 export type AvailabilityEventType =
   | 'AVAILABILITY_INITIALIZED'
   | 'MARKED_AVAILABLE'
   | 'BREAK_STARTED'
-  | 'BREAK_ENDED';
+  | 'BREAK_ENDED'
+  | 'WENT_ONLINE'
+  | 'WENT_OFFLINE'
+  | 'CONNECTION_LOST'
+  | 'SESSION_EXPIRED';
 
 export interface ActiveBreakRecord {
   id: string;
@@ -725,6 +1105,9 @@ export interface EmployeeAvailabilitySnapshot {
   connectionStatus: ConnectionPresenceStatus;
   lastSeenAt: string | null;
   statusUpdatedAt: string;
+  sessionStartedAt?: string | null;
+  lastHeartbeatAt?: string | null;
+  recordedOnlineSeconds?: number;
 }
 
 export interface MyAvailabilityResponse {
@@ -757,6 +1140,15 @@ export interface AdminEmployeeAvailabilityItem {
   connectionStatus: ConnectionPresenceStatus;
   lastSeenAt: string | null;
   statusUpdatedAt: string | null;
+  sessionStartedAt?: string | null;
+  lastHeartbeatAt?: string | null;
+  recordedOnlineSeconds?: number;
+  teams?: Array<{
+    id: string;
+    name: string;
+    isPrimary: boolean;
+    isTeamLead: boolean;
+  }>;
   activeBreak: ActiveBreakRecord | null;
 }
 
@@ -766,6 +1158,7 @@ export interface AdminAvailabilitySummary {
   onBreakCount: number;
   unconfirmedCount: number;
   onlineCount: number;
+  connectionLostCount?: number;
   offlineCount: number;
 }
 
@@ -813,8 +1206,105 @@ export interface AvailabilityRealtimeEventPayload {
   connectionStatus: ConnectionPresenceStatus;
   lastSeenAt: string | null;
   statusUpdatedAt: string;
+  sessionStartedAt?: string | null;
+  lastHeartbeatAt?: string | null;
   activeBreak: ActiveBreakRecord | null;
   completedBreak?: CompletedBreakRecord | null;
+}
+
+// ============================================================================
+// Meetings Management, Scheduling & Calendar Foundation (Prompt 1)
+// ============================================================================
+
+export type MeetingStatus = 'SCHEDULED' | 'CANCELLED' | 'COMPLETED';
+export type MeetingParticipantStatus = 'INVITED';
+
+export interface MeetingUserSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  jobTitle: string | null;
+  isActive: boolean;
+}
+
+export interface MeetingParticipantItem {
+  id: string;
+  employeeId: string;
+  status: MeetingParticipantStatus;
+  addedAt: string;
+  employee: MeetingUserSummary;
+}
+
+export interface MeetingItem {
+  id: string;
+  organizationId: string;
+  title: string;
+  description: string | null;
+  startAt: string;
+  endAt: string;
+  timeZone: string;
+  dateKey: string;
+  location: string | null;
+  externalUrl: string | null;
+  status: MeetingStatus;
+  isInProgress: boolean;
+  isPast: boolean;
+  createdById: string;
+  createdBy: MeetingUserSummary;
+  cancelledAt: string | null;
+  cancelledBy: MeetingUserSummary | null;
+  cancellationReason: string | null;
+  completedAt: string | null;
+  completedBy: MeetingUserSummary | null;
+  participantCount: number;
+  participants: MeetingParticipantItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MeetingDayMarker {
+  dateKey: string;
+  total: number;
+  scheduled: number;
+  completed: number;
+  cancelled: number;
+}
+
+export interface MeetingCalendarResponse {
+  mode: 'month' | 'week';
+  year: number;
+  month: number;
+  fromDateKey: string;
+  toDateKey: string;
+  todayDateKey: string;
+  selectedDateKey: string;
+  timeZone: string;
+  dayMarkers: Record<string, MeetingDayMarker>;
+  selectedDateMeetings: MeetingItem[];
+  meetings: MeetingItem[];
+}
+
+export interface MeetingParticipantConflict {
+  employeeId: string;
+  fullName: string;
+  jobTitle: string | null;
+  email: string;
+  conflicts: Array<{
+    meetingId: string;
+    title: string;
+    startAt: string;
+    endAt: string;
+    timeZone: string;
+    location: string | null;
+  }>;
+}
+
+export interface MeetingConflictCheckResult {
+  hasConflicts: boolean;
+  conflictCount: number;
+  checkedParticipantCount: number;
+  resolvedParticipantIds: string[];
+  conflictingEmployees: MeetingParticipantConflict[];
 }
 
 export * from '../features/chat/types/chatTypes';

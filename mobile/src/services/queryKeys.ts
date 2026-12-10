@@ -5,6 +5,19 @@ export const queryKeys = {
   adminEmployeeDetail: (id: string) => ['admin', 'employees', id] as const,
   adminEmployeePerformance: (id: string) =>
     ['admin', 'employees', id, 'performance'] as const,
+  adminEmployeeTeams: (id: string) =>
+    ['admin', 'employees', id, 'teams'] as const,
+  adminEmployeeTeamHistory: (id: string, page?: number) =>
+    ['admin', 'employees', id, 'team-history', page ?? 1] as const,
+  adminTeams: (params?: Record<string, unknown>) =>
+    ['admin', 'teams', params ?? {}] as const,
+  adminTeamDetail: (teamId: string) =>
+    ['admin', 'teams', 'detail', teamId] as const,
+  adminTeamMembers: (teamId: string, includeInactive?: boolean) =>
+    ['admin', 'teams', 'members', teamId, Boolean(includeInactive)] as const,
+  adminTeamHistory: (teamId: string, page?: number) =>
+    ['admin', 'teams', 'history', teamId, page ?? 1] as const,
+  employeeMyTeams: ['employee', 'teams'] as const,
   adminTasks: (params?: Record<string, unknown>) =>
     ['admin', 'tasks', params ?? {}] as const,
   adminTaskDetail: (id: string) => ['admin', 'tasks', id] as const,
@@ -101,4 +114,25 @@ export const queryKeys = {
   ) => ['chat', 'messages', conversationId, params ?? {}] as const,
   taskConversation: (taskId: string) =>
     ['chat', 'task-conversation', taskId] as const,
+  batchConversation: (groupId: string) =>
+    ['chat', 'batch-conversation', groupId] as const,
+  adminAssignmentGroups: (params?: Record<string, unknown>) =>
+    ['admin', 'assignment-groups', params ?? {}] as const,
+  adminAssignmentGroupDetail: (groupId: string) =>
+    ['admin', 'assignment-groups', 'detail', groupId] as const,
+  employeeAssignmentGroupDetail: (groupId: string) =>
+    ['employee', 'assignment-groups', 'detail', groupId] as const,
+  adminTeamAnalytics: (params?: Record<string, unknown>) =>
+    ['admin', 'analytics', 'teams', params ?? {}] as const,
+
+  // Meetings Management (Prompt 1)
+  meetingsRoot: ['meetings'] as const,
+  adminMeetings: (params?: Record<string, unknown>) =>
+    ['meetings', 'admin', 'list', params ?? {}] as const,
+  employeeMeetings: (params?: Record<string, unknown>) =>
+    ['meetings', 'employee', 'list', params ?? {}] as const,
+  meetingCalendar: (params?: Record<string, unknown>) =>
+    ['meetings', 'calendar', params ?? {}] as const,
+  meetingDetail: (meetingId: string) =>
+    ['meetings', 'detail', meetingId] as const,
 };

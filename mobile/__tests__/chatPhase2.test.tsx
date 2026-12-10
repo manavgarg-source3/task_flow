@@ -351,6 +351,9 @@ describe('Mobile Chat Phase 2 Real-Time Layer', () => {
       await act(async () => {
         await hookApi.retryFailedMessage(failedRow);
       });
+      await act(async () => {
+        await new Promise<void>(resolve => setTimeout(resolve, 20));
+      });
       expect(postSpy).toHaveBeenCalledTimes(2);
       expect(postSpy).toHaveBeenLastCalledWith(
         '/conversations/conv-opt/messages',

@@ -14,7 +14,7 @@ import { registerTokenRefreshedHandler } from './apiClient';
 import { queryKeys } from './queryKeys';
 import { getAccessToken } from './tokenStorage';
 
-const HEARTBEAT_INTERVAL_MS = 25_000;
+const HEARTBEAT_INTERVAL_MS = 30_000;
 const MAX_SEEN_EVENT_IDS = 200;
 
 export type SocketConnectionState =
@@ -168,6 +168,9 @@ function recomputeAdminSummary(
     onBreakCount: employees.filter(e => e.workStatus === 'ON_BREAK').length,
     unconfirmedCount: employees.filter(e => e.workStatus === 'UNCONFIRMED').length,
     onlineCount: employees.filter(e => e.connectionStatus === 'ONLINE').length,
+    connectionLostCount: employees.filter(
+      e => e.connectionStatus === 'CONNECTION_LOST',
+    ).length,
     offlineCount: employees.filter(e => e.connectionStatus === 'OFFLINE').length,
   };
 }
@@ -198,6 +201,12 @@ export function applyAvailabilityEventToCaches(
             ...prev.availability,
             connectionStatus: payload.connectionStatus,
             lastSeenAt: pickFresherIso(prev.availability.lastSeenAt, payload.lastSeenAt),
+            ...(payload.sessionStartedAt !== undefined
+              ? { sessionStartedAt: payload.sessionStartedAt }
+              : {}),
+            ...(payload.lastHeartbeatAt !== undefined
+              ? { lastHeartbeatAt: payload.lastHeartbeatAt }
+              : {}),
           },
         };
       }
@@ -208,6 +217,14 @@ export function applyAvailabilityEventToCaches(
           connectionStatus: payload.connectionStatus,
           lastSeenAt: pickFresherIso(prev.availability.lastSeenAt, payload.lastSeenAt),
           statusUpdatedAt: payload.statusUpdatedAt,
+          sessionStartedAt:
+            payload.sessionStartedAt !== undefined
+              ? payload.sessionStartedAt
+              : prev.availability.sessionStartedAt,
+          lastHeartbeatAt:
+            payload.lastHeartbeatAt !== undefined
+              ? payload.lastHeartbeatAt
+              : prev.availability.lastHeartbeatAt,
         },
         activeBreak: payload.activeBreak ?? null,
       };
@@ -241,6 +258,12 @@ export function applyAvailabilityEventToCaches(
             ...emp,
             connectionStatus: payload.connectionStatus,
             lastSeenAt: pickFresherIso(emp.lastSeenAt, payload.lastSeenAt),
+            ...(payload.sessionStartedAt !== undefined
+              ? { sessionStartedAt: payload.sessionStartedAt }
+              : {}),
+            ...(payload.lastHeartbeatAt !== undefined
+              ? { lastHeartbeatAt: payload.lastHeartbeatAt }
+              : {}),
           };
         }
         return {
@@ -249,6 +272,12 @@ export function applyAvailabilityEventToCaches(
           connectionStatus: payload.connectionStatus,
           lastSeenAt: pickFresherIso(emp.lastSeenAt, payload.lastSeenAt),
           statusUpdatedAt: payload.statusUpdatedAt,
+          ...(payload.sessionStartedAt !== undefined
+            ? { sessionStartedAt: payload.sessionStartedAt }
+            : {}),
+          ...(payload.lastHeartbeatAt !== undefined
+            ? { lastHeartbeatAt: payload.lastHeartbeatAt }
+            : {}),
           activeBreak: payload.activeBreak ?? null,
         };
       });
@@ -304,6 +333,10 @@ export function applyAvailabilityEventToCaches(
     });
   }
 
+  // Keep Admin Employees and Team Details synced in real time without manual refresh
+  client.invalidateQueries({ queryKey: ['admin', 'employees'] });
+  client.invalidateQueries({ queryKey: ['admin', 'teams', 'detail'] });
+
   return true;
 }
 
@@ -312,6 +345,8 @@ export function reconcileAvailabilityAfterReconnect(
 ): void {
   client.invalidateQueries({ queryKey: ['availability'] });
   client.invalidateQueries({ queryKey: ['admin', 'availability'] });
+  client.invalidateQueries({ queryKey: ['admin', 'employees'] });
+  client.invalidateQueries({ queryKey: ['admin', 'teams', 'detail'] });
 }
 
 function clearHeartbeatTimer(): void {
@@ -402,6 +437,7 @@ export function connectAvailabilitySocket(client: QueryClient = queryClient): So
     updateConnectionState('connected');
     sendPresenceHeartbeat();
     reconcileAvailabilityAfterReconnect(client);
+    client.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
     for (const hook of extensionHooks) {
       hook.onConnectOrReconnect?.(socket, client);
     }
@@ -423,6 +459,39 @@ export function connectAvailabilitySocket(client: QueryClient = queryClient): So
   socket.on('employee:presence:updated', payload =>
     handleAvailabilityEvent('employee:presence:updated', payload),
   );
+
+  const handleTeamRealtimeUpdate = (payload?: { eventId?: string }) => {
+    if (!recordEventIdIfNew(payload?.eventId)) {
+      return;
+    }
+    client.invalidateQueries({ queryKey: ['admin', 'teams'] });
+    client.invalidateQueries({ queryKey: ['admin', 'employees'] });
+    client.invalidateQueries({ queryKey: queryKeys.employeeMyTeams });
+  };
+
+  socket.on('team:updated', handleTeamRealtimeUpdate);
+  socket.on('team:membership:updated', handleTeamRealtimeUpdate);
+
+  const handleMeetingRealtimeUpdate = (payload?: {
+    eventId?: string;
+    meetingId?: string;
+  }) => {
+    if (!recordEventIdIfNew(payload?.eventId)) {
+      return;
+    }
+    client.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+    client.invalidateQueries({ queryKey: ['notifications'] });
+    if (payload?.meetingId) {
+      client.invalidateQueries({
+        queryKey: queryKeys.meetingDetail(payload.meetingId),
+      });
+    }
+  };
+
+  socket.on('meeting:created', handleMeetingRealtimeUpdate);
+  socket.on('meeting:updated', handleMeetingRealtimeUpdate);
+  socket.on('meeting:cancelled', handleMeetingRealtimeUpdate);
+  socket.on('meeting:completed', handleMeetingRealtimeUpdate);
 
   socket.on('auth:session_revoked', (data?: { reason?: string }) => {
     disconnectAvailabilitySocket();

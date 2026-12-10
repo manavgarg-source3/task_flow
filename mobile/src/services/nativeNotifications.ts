@@ -14,6 +14,7 @@ export const NOTIFICATION_CHANNELS = {
   OFFICE_BUZZER: 'office_buzzer_v2',
   PERSONAL_REMINDERS: 'personal_task_reminders',
   CHAT_MESSAGES: 'chat_messages',
+  MEETING_UPDATES: 'meeting_updates',
 } as const;
 
 export function resolveChannelId(eventType?: string): string {
@@ -22,6 +23,13 @@ export function resolveChannelId(eventType?: string): string {
     case 'CHAT_TASK_MESSAGE':
     case 'CHAT_MESSAGE_REPLY':
       return NOTIFICATION_CHANNELS.CHAT_MESSAGES;
+    case 'MEETING_SCHEDULED':
+    case 'MEETING_RESCHEDULED':
+    case 'MEETING_CANCELLED':
+    case 'MEETING_REMINDER':
+    case 'MEETING_INVITATION_UPDATED':
+    case 'MEETING_PARTICIPANT_REMOVED':
+      return NOTIFICATION_CHANNELS.MEETING_UPDATES;
     case 'PERSONAL_TASK_REMINDER':
       return NOTIFICATION_CHANNELS.PERSONAL_REMINDERS;
     case 'BUZZER_CALL':
@@ -115,6 +123,16 @@ export async function ensureAndroidNotificationChannels(): Promise<void> {
       vibration: true,
       bypassDnd: false,
     }),
+    notifee.createChannel({
+      id: NOTIFICATION_CHANNELS.MEETING_UPDATES,
+      name: 'Meeting Invitations & Reminders',
+      description: 'Scheduled meetings, reschedules, cancellations, and reminders',
+      importance: AndroidImportance.HIGH,
+      visibility: AndroidVisibility.PRIVATE,
+      sound: 'default',
+      vibration: true,
+      bypassDnd: false,
+    }),
   ]);
 }
 
@@ -127,6 +145,9 @@ export interface PushPayloadData {
   replyToMessageId?: string;
   conversationType?: string;
   taskId?: string;
+  meetingId?: string;
+  teamId?: string;
+  assignmentGroupId?: string;
   occurrenceId?: string;
   reminderId?: string;
   buzzerId?: string;

@@ -27,13 +27,40 @@ import { colors, radius, shadows, spacing, touchTarget } from '../../../theme';
 import {
   useAdminEmployees,
   useAdminTaskDetail,
+  useAdminTeamDetail,
+  useAdminTeams,
   useCreateTaskMutation,
   useUpdateTaskMutation,
 } from '../../../services/hooks';
-import { TaskPriority } from '../../../types/domain';
+import {
+  AssignmentTargetType,
+  TaskExecutionMode,
+  TaskPriority,
+} from '../../../types/domain';
 import { validateExternalUrl } from '../../../utils/urlValidator';
 
 const PRIORITIES: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+const TARGET_OPTIONS: Array<{ key: AssignmentTargetType; label: string }> = [
+  { key: 'INDIVIDUAL_EMPLOYEE', label: 'Individual' },
+  { key: 'MULTIPLE_EMPLOYEES', label: 'Multiple' },
+  { key: 'ENTIRE_TEAM', label: 'Entire Team' },
+];
+const EXECUTION_MODES: Array<{
+  key: Exclude<TaskExecutionMode, 'SINGLE'>;
+  label: string;
+  hint: string;
+}> = [
+  {
+    key: 'COLLABORATIVE',
+    label: 'Collaborative',
+    hint: 'One shared task & status; Task Lead submits deliverable.',
+  },
+  {
+    key: 'INDIVIDUAL',
+    label: 'Individual Tasks',
+    hint: 'Separate task per member + shared team batch discussion.',
+  },
+];
 
 function makeIsoOffset(daysOffset: number, hour: number): string {
   const d = new Date();
@@ -50,13 +77,20 @@ export const AdminTaskFormScreen: React.FC = () => {
   const editTaskId: string | undefined = route.params?.taskId;
   const preselectedEmployeeId: string | undefined =
     route.params?.preselectedEmployeeId;
+  const preselectedTeamId: string | undefined =
+    route.params?.preselectedTeamId;
 
   const { data: empData } = useAdminEmployees({ isActive: true, limit: 100 });
+  const { data: teamsData } = useAdminTeams({ status: 'ACTIVE', limit: 100 });
   const { data: editTaskData } = useAdminTaskDetail(editTaskId ?? '');
   const createTaskMutation = useCreateTaskMutation();
   const updateTaskMutation = useUpdateTaskMutation(editTaskId ?? '');
 
   const employees = useMemo(() => empData?.employees ?? [], [empData?.employees]);
+  const activeTeams = useMemo(
+    () => (teamsData?.teams ?? []).filter(t => t.status === 'ACTIVE'),
+    [teamsData?.teams],
+  );
   const tasks = useMemo(() => (editTaskData ? [editTaskData] : []), [editTaskData]);
 
   const existingTask = useMemo(
@@ -75,6 +109,29 @@ export const AdminTaskFormScreen: React.FC = () => {
   const [instructions, setInstructions] = useState(
     existingTask?.instructions ?? '',
   );
+  const [targetType, setTargetType] = useState<AssignmentTargetType>(
+    preselectedTeamId ? 'ENTIRE_TEAM' : 'INDIVIDUAL_EMPLOYEE',
+  );
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(
+    preselectedTeamId ?? '',
+  );
+  const [executionMode, setExecutionMode] = useState<'COLLABORATIVE' | 'INDIVIDUAL'>(
+    'COLLABORATIVE',
+  );
+  const effectiveTeamId =
+    targetType === 'ENTIRE_TEAM'
+      ? selectedTeamId || activeTeams[0]?.id || ''
+      : '';
+  const { data: selectedTeamDetail, isLoading: isTeamDetailLoading } =
+    useAdminTeamDetail(effectiveTeamId);
+  const activeTeamMembers = useMemo(
+    () =>
+      (selectedTeamDetail?.members ?? []).filter(
+        m => m.employee.isActive !== false,
+      ),
+    [selectedTeamDetail?.members],
+  );
+
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>(() => {
     if (existingTask?.assignments && existingTask.assignments.length > 0) {
       return existingTask.assignments.map(a => a.employeeId);
@@ -160,6 +217,40 @@ export const AdminTaskFormScreen: React.FC = () => {
     [activeEmployees, selectedEmployeeIds],
   );
 
+  const resolvedTaskLeadId = useMemo(() => {
+    if (executionMode !== 'COLLABORATIVE') return null;
+    if (targetType === 'ENTIRE_TEAM') {
+      if (
+        teamLeadId &&
+        activeTeamMembers.some(m => m.employeeId === teamLeadId)
+      ) {
+        return teamLeadId;
+      }
+      const teamLead = selectedTeamDetail?.team.leadEmployeeId;
+      if (
+        teamLead &&
+        activeTeamMembers.some(m => m.employeeId === teamLead)
+      ) {
+        return teamLead;
+      }
+      return activeTeamMembers[0]?.employeeId ?? null;
+    }
+    if (targetType === 'MULTIPLE_EMPLOYEES') {
+      if (teamLeadId && selectedEmployeeIds.includes(teamLeadId)) {
+        return teamLeadId;
+      }
+      return selectedEmployeeIds[0] ?? null;
+    }
+    return null;
+  }, [
+    executionMode,
+    targetType,
+    teamLeadId,
+    activeTeamMembers,
+    selectedTeamDetail?.team.leadEmployeeId,
+    selectedEmployeeIds,
+  ]);
+
   const handleSubmit = async () => {
     if (!title.trim()) {
       setError('Task title is required.');
@@ -169,9 +260,45 @@ export const AdminTaskFormScreen: React.FC = () => {
       setError('Task description is required.');
       return;
     }
-    if (!isEdit && selectedEmployeeIds.length === 0) {
-      setError('Select at least one active employee.');
-      return;
+    if (!isEdit) {
+      if (
+        targetType === 'INDIVIDUAL_EMPLOYEE' &&
+        selectedEmployeeIds.length !== 1
+      ) {
+        setError('Select one active employee.');
+        return;
+      }
+      if (
+        targetType === 'MULTIPLE_EMPLOYEES' &&
+        selectedEmployeeIds.length < 2
+      ) {
+        setError('Select at least two active employees for multi-assignee mode.');
+        return;
+      }
+      if (targetType === 'ENTIRE_TEAM') {
+        if (!effectiveTeamId) {
+          setError('Select an active team.');
+          return;
+        }
+        if (isTeamDetailLoading) {
+          setError('Loading eligible team members. Please wait.');
+          return;
+        }
+        if (activeTeamMembers.length === 0) {
+          setError(
+            'This team has no eligible active employees. Add members before assigning.',
+          );
+          return;
+        }
+      }
+      if (
+        (targetType === 'MULTIPLE_EMPLOYEES' || targetType === 'ENTIRE_TEAM') &&
+        executionMode === 'COLLABORATIVE' &&
+        !resolvedTaskLeadId
+      ) {
+        setError('Select a Task Lead for collaborative execution.');
+        return;
+      }
     }
     if (!startDate || !deadlineDate) {
       setError('Select both start date/time and deadline date/time.');
@@ -200,33 +327,61 @@ export const AdminTaskFormScreen: React.FC = () => {
       });
     }
 
-    if (isEdit && existingTask) {
-      if (updateTaskMutation.isPending) return;
-      await updateTaskMutation.mutateAsync({
-        title: title.trim(),
-        description: description.trim(),
-        instructions: instructions.trim() || undefined,
-        priority,
-        startDate: startDate.toISOString(),
-        submissionDeadline: deadlineDate.toISOString(),
-        referenceLinks: validatedLinks.map(l => ({ url: l.url, label: l.label })),
-      });
-    } else {
-      if (createTaskMutation.isPending) return;
-      await createTaskMutation.mutateAsync({
-        title: title.trim(),
-        description: description.trim(),
-        instructions: instructions.trim() || undefined,
-        assigneeIds: selectedEmployeeIds,
-        teamLeadId,
-        priority,
-        startDate: startDate.toISOString(),
-        submissionDeadline: deadlineDate.toISOString(),
-        referenceLinks: validatedLinks.map(l => ({ url: l.url, label: l.label })),
-      });
-    }
+    try {
+      if (isEdit && existingTask) {
+        if (updateTaskMutation.isPending) return;
+        await updateTaskMutation.mutateAsync({
+          title: title.trim(),
+          description: description.trim(),
+          instructions: instructions.trim() || undefined,
+          priority,
+          startDate: startDate.toISOString(),
+          submissionDeadline: deadlineDate.toISOString(),
+          referenceLinks: validatedLinks.map(l => ({ url: l.url, label: l.label })),
+        });
+      } else {
+        if (createTaskMutation.isPending) return;
+        const basePayload = {
+          title: title.trim(),
+          description: description.trim(),
+          instructions: instructions.trim() || undefined,
+          priority,
+          startDate: startDate.toISOString(),
+          submissionDeadline: deadlineDate.toISOString(),
+          referenceLinks: validatedLinks.map(l => ({ url: l.url, label: l.label })),
+        };
+        if (targetType === 'INDIVIDUAL_EMPLOYEE') {
+          await createTaskMutation.mutateAsync({
+            ...basePayload,
+            targetType: 'INDIVIDUAL_EMPLOYEE',
+            executionMode: 'SINGLE',
+            assigneeIds: [selectedEmployeeIds[0]],
+          });
+        } else if (targetType === 'MULTIPLE_EMPLOYEES') {
+          await createTaskMutation.mutateAsync({
+            ...basePayload,
+            targetType: 'MULTIPLE_EMPLOYEES',
+            executionMode,
+            assigneeIds: selectedEmployeeIds,
+            taskLeadId: executionMode === 'COLLABORATIVE' ? resolvedTaskLeadId : null,
+          });
+        } else {
+          await createTaskMutation.mutateAsync({
+            ...basePayload,
+            targetType: 'ENTIRE_TEAM',
+            teamId: effectiveTeamId,
+            executionMode,
+            taskLeadId: executionMode === 'COLLABORATIVE' ? resolvedTaskLeadId : null,
+          });
+        }
+      }
 
-    navigation.goBack();
+      navigation.goBack();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to save task. Please retry.',
+      );
+    }
   };
 
   return (
@@ -269,70 +424,297 @@ export const AdminTaskFormScreen: React.FC = () => {
           {!isEdit ? (
             <View style={styles.field}>
               <AppText variant="caption" style={styles.label}>
-                Assign Team ({selectedEmployeesList.length} selected)
+                Assignment Target
               </AppText>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setPickerOpen(true)}
-                style={styles.selectorBtn}>
-                <View style={styles.selectorLeft}>
-                  <UserCheck size={18} color={colors.accentPrimary} strokeWidth={1.75} />
-                  <View style={styles.selectorText}>
-                    <AppText variant="bodyMedium">
-                      {selectedEmployeesList.length > 0
-                        ? `${selectedEmployeesList.length} employee(s) selected`
-                        : 'Select Employees & Team Lead'}
-                    </AppText>
-                    <AppText variant="micro" color="textSecondary">
-                      {teamLeadId
-                        ? `Team Lead: ${selectedEmployeesList.find(e => e.id === teamLeadId)?.fullName ?? 'Selected'}`
-                        : 'Tap to add members or choose an optional Team Lead'}
-                    </AppText>
-                  </View>
-                </View>
-                <ChevronDown size={18} color={colors.textSecondary} strokeWidth={1.75} />
-              </Pressable>
+              <View style={styles.priorityRow}>
+                {TARGET_OPTIONS.map(opt => {
+                  const active = targetType === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setTargetType(opt.key);
+                        setError(null);
+                        if (opt.key === 'INDIVIDUAL_EMPLOYEE' && selectedEmployeeIds.length > 1) {
+                          setSelectedEmployeeIds([selectedEmployeeIds[0]]);
+                        }
+                      }}
+                      style={[
+                        styles.priorityChip,
+                        active && styles.priorityChipActive,
+                      ]}>
+                      <AppText
+                        variant="micro"
+                        style={{
+                          color: active ? colors.surface : colors.textPrimary,
+                          fontWeight: active ? '600' : '400',
+                        }}>
+                        {opt.label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-              {selectedEmployeesList.length > 0 ? (
-                <View style={[styles.presetsRow, { marginTop: spacing.xs }]}>
-                  {selectedEmployeesList.map(emp => {
-                    const isLead = teamLeadId === emp.id;
-                    return (
-                      <View
-                        key={emp.id}
-                        style={[
-                          styles.priorityChip,
-                          isLead && styles.priorityChipActive,
-                          { flexDirection: 'row', alignItems: 'center', gap: 6 },
-                        ]}>
-                        <Pressable
-                          onPress={() => setTeamLeadId(isLead ? null : emp.id)}
-                          accessibilityLabel={`Toggle ${emp.fullName} as Team Lead`}>
-                          <Star
-                            size={13}
-                            color={isLead ? colors.surface : colors.accentPrimary}
-                            fill={isLead ? colors.surface : 'transparent'}
-                          />
-                        </Pressable>
-                        <AppText
-                          variant="micro"
-                          style={{
-                            color: isLead ? colors.surface : colors.textPrimary,
-                          }}>
-                          {emp.fullName}
-                          {isLead ? ' (Lead)' : ''}
+              {targetType === 'INDIVIDUAL_EMPLOYEE' ? (
+                <View style={{ marginTop: spacing.sm }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPickerOpen(true)}
+                    style={styles.selectorBtn}>
+                    <View style={styles.selectorLeft}>
+                      <UserCheck
+                        size={18}
+                        color={colors.accentPrimary}
+                        strokeWidth={1.75}
+                      />
+                      <View style={styles.selectorText}>
+                        <AppText variant="bodyMedium">
+                          {selectedEmployeesList[0]?.fullName ?? 'Select Employee'}
                         </AppText>
-                        <Pressable
-                          onPress={() => toggleEmployeeSelection(emp.id)}
-                          accessibilityLabel={`Remove ${emp.fullName}`}>
-                          <X
-                            size={13}
-                            color={isLead ? colors.surface : colors.textSecondary}
-                          />
-                        </Pressable>
+                        <AppText variant="micro" color="textSecondary">
+                          {selectedEmployeesList[0]?.jobTitle ??
+                            'Single active employee assignee'}
+                        </AppText>
                       </View>
-                    );
-                  })}
+                    </View>
+                    <ChevronDown
+                      size={18}
+                      color={colors.textSecondary}
+                      strokeWidth={1.75}
+                    />
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {targetType === 'MULTIPLE_EMPLOYEES' ? (
+                <View style={{ marginTop: spacing.sm }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPickerOpen(true)}
+                    style={styles.selectorBtn}>
+                    <View style={styles.selectorLeft}>
+                      <UserCheck
+                        size={18}
+                        color={colors.accentPrimary}
+                        strokeWidth={1.75}
+                      />
+                      <View style={styles.selectorText}>
+                        <AppText variant="bodyMedium">
+                          {selectedEmployeesList.length > 0
+                            ? `${selectedEmployeesList.length} employees selected`
+                            : 'Select Employees (minimum 2)'}
+                        </AppText>
+                        <AppText variant="micro" color="textSecondary">
+                          {executionMode === 'COLLABORATIVE' && resolvedTaskLeadId
+                            ? `Task Lead: ${selectedEmployeesList.find(e => e.id === resolvedTaskLeadId)?.fullName ?? 'Selected'}`
+                            : 'Tap to add or remove assignees'}
+                        </AppText>
+                      </View>
+                    </View>
+                    <ChevronDown
+                      size={18}
+                      color={colors.textSecondary}
+                      strokeWidth={1.75}
+                    />
+                  </Pressable>
+
+                  {selectedEmployeesList.length > 0 ? (
+                    <View style={[styles.presetsRow, { marginTop: spacing.xs }]}>
+                      {selectedEmployeesList.map(emp => {
+                        const isLead =
+                          executionMode === 'COLLABORATIVE' &&
+                          resolvedTaskLeadId === emp.id;
+                        return (
+                          <View
+                            key={emp.id}
+                            style={[
+                              styles.priorityChip,
+                              isLead && styles.priorityChipActive,
+                              { flexDirection: 'row', alignItems: 'center', gap: 6 },
+                            ]}>
+                            {executionMode === 'COLLABORATIVE' ? (
+                              <Pressable
+                                onPress={() => setTeamLeadId(emp.id)}
+                                accessibilityLabel={`Set ${emp.fullName} as Task Lead`}>
+                                <Star
+                                  size={13}
+                                  color={isLead ? colors.surface : colors.accentPrimary}
+                                  fill={isLead ? colors.surface : 'transparent'}
+                                />
+                              </Pressable>
+                            ) : null}
+                            <AppText
+                              variant="micro"
+                              style={{
+                                color: isLead ? colors.surface : colors.textPrimary,
+                              }}>
+                              {emp.fullName}
+                              {isLead ? ' (Task Lead)' : ''}
+                            </AppText>
+                            <Pressable
+                              onPress={() => toggleEmployeeSelection(emp.id)}
+                              accessibilityLabel={`Remove ${emp.fullName}`}>
+                              <X
+                                size={13}
+                                color={isLead ? colors.surface : colors.textSecondary}
+                              />
+                            </Pressable>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {targetType === 'ENTIRE_TEAM' ? (
+                <View style={{ marginTop: spacing.sm, gap: spacing.xs }}>
+                  {activeTeams.length === 0 ? (
+                    <View style={styles.errorBanner}>
+                      <AppText variant="caption" color="error">
+                        No active teams available. Create or activate a team first.
+                      </AppText>
+                    </View>
+                  ) : (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                      <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                        {activeTeams.map(team => {
+                          const isSelectedTeam = effectiveTeamId === team.id;
+                          return (
+                            <Pressable
+                              key={team.id}
+                              onPress={() => {
+                                setSelectedTeamId(team.id);
+                                setError(null);
+                              }}
+                              style={[
+                                styles.teamChip,
+                                isSelectedTeam && styles.teamChipActive,
+                              ]}>
+                              <AppText
+                                variant="caption"
+                                style={{
+                                  color: isSelectedTeam
+                                    ? colors.surface
+                                    : colors.textPrimary,
+                                  fontWeight: isSelectedTeam ? '600' : '500',
+                                }}>
+                                {team.name}
+                              </AppText>
+                              <AppText
+                                variant="micro"
+                                style={{
+                                  color: isSelectedTeam
+                                    ? colors.surface
+                                    : colors.textSecondary,
+                                }}>
+                                {team.activeMemberCount} members
+                              </AppText>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </ScrollView>
+                  )}
+
+                  {selectedTeamDetail ? (
+                    <View style={styles.snapshotBox}>
+                      <AppText variant="bodyMedium">
+                        {selectedTeamDetail.team.name} ·{' '}
+                        {activeTeamMembers.length} eligible active members
+                      </AppText>
+                      <AppText variant="micro" color="textSecondary">
+                        Team Lead:{' '}
+                        {selectedTeamDetail.team.leadEmployee?.fullName ?? 'None'}
+                      </AppText>
+
+                      {activeTeamMembers.length === 0 ? (
+                        <AppText variant="caption" color="error">
+                          No active members belong to this team. Assignment is blocked until at least one active employee joins.
+                        </AppText>
+                      ) : (
+                        <>
+                          <View style={[styles.presetsRow, { marginBottom: 4 }]}>
+                            {activeTeamMembers.map(member => {
+                              const isTaskLead =
+                                executionMode === 'COLLABORATIVE' &&
+                                resolvedTaskLeadId === member.employeeId;
+                              return (
+                                <Pressable
+                                  key={member.membershipId}
+                                  disabled={executionMode !== 'COLLABORATIVE'}
+                                  onPress={() => setTeamLeadId(member.employeeId)}
+                                  style={[
+                                    styles.snapshotMemberChip,
+                                    isTaskLead && styles.snapshotMemberChipActive,
+                                  ]}>
+                                  <AppText
+                                    variant="micro"
+                                    style={{
+                                      color: isTaskLead
+                                        ? colors.surface
+                                        : colors.textPrimary,
+                                    }}>
+                                    {member.employee.fullName}
+                                    {isTaskLead ? ' · Task Lead' : ''}
+                                  </AppText>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                          <AppText variant="micro" color="textSecondary">
+                            Snapshot Confirmation: {activeTeamMembers.length} active
+                            members will be frozen into an immutable assignment
+                            snapshot. Future team membership changes will not alter
+                            this assignment.
+                          </AppText>
+                        </>
+                      )}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {targetType === 'MULTIPLE_EMPLOYEES' ||
+              targetType === 'ENTIRE_TEAM' ? (
+                <View style={{ marginTop: spacing.sm }}>
+                  <AppText variant="caption" style={styles.label}>
+                    Execution Mode
+                  </AppText>
+                  <View style={styles.priorityRow}>
+                    {EXECUTION_MODES.map(mode => {
+                      const active = executionMode === mode.key;
+                      return (
+                        <Pressable
+                          key={mode.key}
+                          onPress={() => {
+                            setExecutionMode(mode.key);
+                            setError(null);
+                          }}
+                          style={[
+                            styles.priorityChip,
+                            active && styles.priorityChipActive,
+                          ]}>
+                          <AppText
+                            variant="micro"
+                            style={{
+                              color: active ? colors.surface : colors.textPrimary,
+                              fontWeight: active ? '600' : '400',
+                            }}>
+                            {mode.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <AppText
+                    variant="micro"
+                    color="textSecondary"
+                    style={{ marginTop: 4 }}>
+                    {EXECUTION_MODES.find(m => m.key === executionMode)?.hint}
+                  </AppText>
                 </View>
               ) : null}
             </View>
@@ -527,19 +909,34 @@ export const AdminTaskFormScreen: React.FC = () => {
           <Pressable style={[styles.sheet, shadows.sheet]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <AppText variant="h2" style={styles.sheetTitle}>
-              Assign Team Members
+              {targetType === 'INDIVIDUAL_EMPLOYEE'
+                ? 'Select Employee'
+                : 'Select Assignees'}
             </AppText>
             <AppText variant="caption" color="textSecondary" style={{ marginBottom: spacing.sm }}>
-              Tap employees to select/remove. Tap the star to set an optional Team Lead.
+              {targetType === 'INDIVIDUAL_EMPLOYEE'
+                ? 'Tap an active employee to assign.'
+                : executionMode === 'COLLABORATIVE'
+                  ? 'Tap employees to select/remove. Tap the star to choose the Task Lead.'
+                  : 'Tap employees to include in this individual batch.'}
             </AppText>
             <ScrollView style={styles.sheetList}>
               {activeEmployees.map(emp => {
                 const isSelected = selectedEmployeeIds.includes(emp.id);
-                const isLead = teamLeadId === emp.id;
+                const isLead =
+                  executionMode === 'COLLABORATIVE' &&
+                  resolvedTaskLeadId === emp.id;
                 return (
                   <Pressable
                     key={emp.id}
-                    onPress={() => toggleEmployeeSelection(emp.id)}
+                    onPress={() => {
+                      if (targetType === 'INDIVIDUAL_EMPLOYEE') {
+                        setSelectedEmployeeIds([emp.id]);
+                        setPickerOpen(false);
+                      } else {
+                        toggleEmployeeSelection(emp.id);
+                      }
+                    }}
                     style={[styles.empRow, isSelected && styles.empRowSelected]}>
                     <Avatar name={emp.fullName} size={36} tone="sand" />
                     <View style={styles.empInfo}>
@@ -548,9 +945,11 @@ export const AdminTaskFormScreen: React.FC = () => {
                         {emp.jobTitle ?? 'Employee'}
                       </AppText>
                     </View>
-                    {isSelected ? (
+                    {isSelected &&
+                    targetType === 'MULTIPLE_EMPLOYEES' &&
+                    executionMode === 'COLLABORATIVE' ? (
                       <Pressable
-                        onPress={() => setTeamLeadId(isLead ? null : emp.id)}
+                        onPress={() => setTeamLeadId(emp.id)}
                         style={{ padding: 6 }}>
                         <Star
                           size={18}
@@ -682,4 +1081,37 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentSoft,
   },
   empInfo: { flex: 1, marginLeft: spacing.sm },
+  teamChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    gap: 2,
+  },
+  teamChipActive: {
+    backgroundColor: colors.accentPrimary,
+    borderColor: colors.accentPrimary,
+  },
+  snapshotBox: {
+    backgroundColor: colors.bgSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    gap: spacing.xs,
+  },
+  snapshotMemberChip: {
+    paddingHorizontal: spacing.xs + 2,
+    paddingVertical: 5,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  snapshotMemberChipActive: {
+    backgroundColor: colors.accentPrimary,
+    borderColor: colors.accentPrimary,
+  },
 });

@@ -206,7 +206,7 @@ export const SettingsScreen: React.FC = () => {
         ) : null}
 
         <AppText variant="micro" color="textSecondary" align="center" style={styles.version}>
-          TaskFlow Mobile · v0.0.1 (UI Preview)
+          CAD · Computer Application Division · TaskFlow
         </AppText>
       </ScrollView>
     </View>

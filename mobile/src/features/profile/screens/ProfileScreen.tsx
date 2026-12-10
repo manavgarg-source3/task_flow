@@ -9,6 +9,7 @@ import {
   History,
   LogOut,
   Settings,
+  Users,
 } from 'lucide-react-native';
 import { useAppDispatch, useAppSelector } from '../../../app/store';
 import { AppHeader, AppText, Avatar, ConfirmModal } from '../../../components';
@@ -70,7 +71,10 @@ export const ProfileScreen: React.FC = () => {
 
   return (
     <View style={styles.root}>
-      <AppHeader title="Profile" subtitle={isAdmin ? 'Administrator' : 'Employee'} />
+      <AppHeader
+        title="Profile"
+        subtitle={`CAD · Computer Application Division · ${isAdmin ? 'Admin' : 'Employee'}`}
+      />
 
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.profileHeader}>
@@ -102,15 +106,29 @@ export const ProfileScreen: React.FC = () => {
               onPress={() => navigation.navigate('PersonalProductivity')}
             />
             {isAdmin ? (
-              <ProfileRow
-                icon={<Bell size={18} color={colors.textPrimary} strokeWidth={1.75} />}
-                label="Notification Center"
-                subtitle="View organization alerts"
-                onPress={() => navigation.navigate('NotificationCenter')}
-                isLast
-              />
+              <>
+                <ProfileRow
+                  icon={<Users size={18} color={colors.accentPrimary} strokeWidth={1.75} />}
+                  label="Teams"
+                  subtitle="Manage teams, Team Leads & memberships"
+                  onPress={() => navigation.navigate('TeamList')}
+                />
+                <ProfileRow
+                  icon={<Bell size={18} color={colors.textPrimary} strokeWidth={1.75} />}
+                  label="Notification Center"
+                  subtitle="View organization alerts"
+                  onPress={() => navigation.navigate('NotificationCenter')}
+                  isLast
+                />
+              </>
             ) : (
               <>
+                <ProfileRow
+                  icon={<Users size={18} color={colors.accentPrimary} strokeWidth={1.75} />}
+                  label="My Teams"
+                  subtitle="View your assigned CAD teams & leads"
+                  onPress={() => navigation.navigate('MyTeams')}
+                />
                 <ProfileRow
                   icon={<History size={18} color={colors.textPrimary} strokeWidth={1.75} />}
                   label="Submission History"

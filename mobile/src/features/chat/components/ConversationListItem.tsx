@@ -43,9 +43,13 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = React.m
         : 'No messages yet · Tap to start chatting';
 
     const subtitleMeta = isTask
-      ? conversation.task?.assignee
-        ? `Assigned: ${conversation.task.assignee.fullName}`
-        : 'Task Discussion'
+      ? conversation.assignmentGroup
+        ? `${conversation.assignmentGroup.sourceTeamName ? `${conversation.assignmentGroup.sourceTeamName} · ` : ''}${conversation.assignmentGroup.participantCount} members (Individual batch)`
+        : conversation.task?.sourceTeamName
+          ? `${conversation.task.sourceTeamName} · ${conversation.participants.length} active`
+          : conversation.task?.assignee
+            ? `Assigned: ${conversation.task.assignee.fullName}`
+            : 'Task Discussion'
       : conversation.otherParticipant?.jobTitle ??
         (conversation.otherParticipant?.role === 'ADMIN'
           ? 'Administrator'

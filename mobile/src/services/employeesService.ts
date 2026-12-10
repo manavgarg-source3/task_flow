@@ -3,6 +3,7 @@ import { EmployeeRecord } from '../types/domain';
 
 export interface ListEmployeesParams {
   search?: string;
+  status?: 'active' | 'deactivated' | 'all';
   isActive?: boolean;
   page?: number;
   limit?: number;
@@ -11,8 +12,11 @@ export interface ListEmployeesParams {
 export interface CreateEmployeeInput {
   fullName: string;
   email: string;
+  phone?: string;
   jobTitle?: string;
   initialPassword: string;
+  teamIds?: string[];
+  primaryTeamId?: string | null;
 }
 
 export interface UpdateEmployeeInput {
@@ -60,7 +64,7 @@ export async function activateEmployee(employeeId: string) {
   const res = await apiClient.patch<{
     success: boolean;
     data: { employee: EmployeeRecord };
-  }>(`/admin/employees/${employeeId}/activate`);
+  }>(`/admin/employees/${employeeId}/status`, { isActive: true });
   return res.data.data.employee;
 }
 
@@ -68,7 +72,7 @@ export async function deactivateEmployee(employeeId: string) {
   const res = await apiClient.patch<{
     success: boolean;
     data: { employee: EmployeeRecord };
-  }>(`/admin/employees/${employeeId}/deactivate`);
+  }>(`/admin/employees/${employeeId}/status`, { isActive: false });
   return res.data.data.employee;
 }
 

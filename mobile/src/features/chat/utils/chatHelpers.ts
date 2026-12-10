@@ -207,7 +207,11 @@ export function formatConversationDisplayTitle(
   conversation: ChatConversation,
 ): string {
   if (conversation.type === 'TASK') {
-    return conversation.task?.title ?? 'Task Discussion';
+    return (
+      conversation.task?.title ??
+      conversation.assignmentGroup?.title ??
+      'Task Discussion'
+    );
   }
   return conversation.otherParticipant?.fullName ?? 'Direct Conversation';
 }
@@ -342,7 +346,8 @@ export function formatChatPresenceLabel(
   if (!lastSeenAt) {
     return 'Offline';
   }
-  return `Last seen ${new Date(lastSeenAt).toLocaleTimeString([], {
+  return `Last seen ${new Date(lastSeenAt).toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     hour: '2-digit',
     minute: '2-digit',
   })}`;
@@ -352,7 +357,7 @@ export function formatChatTime(iso?: string | null): string {
   if (!iso) return '';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatConversationTimestamp(iso?: string | null): string {
@@ -375,7 +380,7 @@ export function formatConversationTimestamp(iso?: string | null): string {
   if (diffDays === 1) {
     return 'Yesterday';
   }
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
 }
 
 export function formatChatDateGroupLabel(iso: string): string {
@@ -387,7 +392,8 @@ export function formatChatDateGroupLabel(iso: string): string {
   const diffDays = Math.round((todayStart - targetStart) / 86_400_000);
   if (diffDays === 0) return 'Today';
   if (diffDays === 1) return 'Yesterday';
-  return date.toLocaleDateString([], {
+  return date.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     weekday: 'short',
     month: 'short',
     day: 'numeric',

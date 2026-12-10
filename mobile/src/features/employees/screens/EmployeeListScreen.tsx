@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { BellRing, Clock, Plus } from 'lucide-react-native';
+import { BellRing, ChevronRight, Clock, Crown, Layers, Plus } from 'lucide-react-native';
 import {
+  AppCard,
   AppHeader,
   AppText,
   Avatar,
@@ -10,23 +11,71 @@ import {
   FilterChips,
   SearchInput,
 } from '../../../components';
-import { useAdminEmployees, useAdminTasks } from '../../../services/hooks';
+import {
+  useAdminEmployees,
+  useAdminTasks,
+  useAdminTeams,
+} from '../../../services/hooks';
 import { colors, radius, spacing, touchTarget } from '../../../theme';
+import {
+  formatClockTime,
+  formatCombinedPresenceLabel,
+  getPresenceVisual,
+} from '../../availability/utils/availabilityUi';
 
-type EmpFilter = 'ALL' | 'ACTIVE' | 'DEACTIVATED';
+type EmpFilter =
+  | 'ALL'
+  | 'ONLINE'
+  | 'OFFLINE'
+  | 'AVAILABLE'
+  | 'ON_BREAK'
+  | 'ACTIVE'
+  | 'DEACTIVATED';
 
 export const EmployeeListScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { data: empData } = useAdminEmployees({ limit: 100 });
   const { data: taskData } = useAdminTasks({ limit: 100 });
+  const { data: teamData } = useAdminTeams({ status: 'ACTIVE', limit: 100 });
   const employees = useMemo(() => empData?.employees ?? [], [empData?.employees]);
   const tasks = useMemo(() => taskData?.tasks ?? [], [taskData?.tasks]);
+  const activeTeams = useMemo(() => teamData?.teams ?? [], [teamData?.teams]);
+  const activeTeamsCount = activeTeams.length;
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<EmpFilter>('ALL');
+  const [teamFilter, setTeamFilter] = useState<string>('ALL');
 
   const options = useMemo(
     () => [
       { key: 'ALL' as const, label: 'All', count: employees.length },
+      {
+        key: 'ONLINE' as const,
+        label: 'Online',
+        count: employees.filter(
+          e => e.availability?.connectionStatus === 'ONLINE',
+        ).length,
+      },
+      {
+        key: 'OFFLINE' as const,
+        label: 'Offline',
+        count: employees.filter(
+          e => (e.availability?.connectionStatus ?? 'OFFLINE') === 'OFFLINE',
+        ).length,
+      },
+      {
+        key: 'AVAILABLE' as const,
+        label: 'Available',
+        count: employees.filter(
+          e => e.availability?.workStatus === 'AVAILABLE',
+        ).length,
+      },
+      {
+        key: 'ON_BREAK' as const,
+        label: 'On Break',
+        count: employees.filter(
+          e => e.availability?.workStatus === 'ON_BREAK',
+        ).length,
+      },
       {
         key: 'ACTIVE' as const,
         label: 'Active',
@@ -45,6 +94,18 @@ export const EmployeeListScreen: React.FC = () => {
     const q = search.trim().toLowerCase();
     return employees
       .filter(e => {
+        if (filter === 'ONLINE') {
+          return e.availability?.connectionStatus === 'ONLINE';
+        }
+        if (filter === 'OFFLINE') {
+          return (e.availability?.connectionStatus ?? 'OFFLINE') === 'OFFLINE';
+        }
+        if (filter === 'AVAILABLE') {
+          return e.availability?.workStatus === 'AVAILABLE';
+        }
+        if (filter === 'ON_BREAK') {
+          return e.availability?.workStatus === 'ON_BREAK';
+        }
         if (filter === 'ACTIVE') {
           return e.isActive;
         }
@@ -54,16 +115,20 @@ export const EmployeeListScreen: React.FC = () => {
         return true;
       })
       .filter(e => {
+        if (teamFilter === 'ALL') return true;
+        return Boolean(e.teams?.some(t => (t.id ?? t.teamId) === teamFilter));
+      })
+      .filter(e => {
         if (!q) {
           return true;
         }
         return (
           e.fullName.toLowerCase().includes(q) ||
-          e.jobTitle.toLowerCase().includes(q) ||
+          (e.jobTitle ?? '').toLowerCase().includes(q) ||
           e.email.toLowerCase().includes(q)
         );
       });
-  }, [employees, filter, search]);
+  }, [employees, filter, teamFilter, search]);
 
   return (
     <View style={styles.root}>
@@ -98,6 +163,24 @@ export const EmployeeListScreen: React.FC = () => {
       />
 
       <View style={styles.controls}>
+        <AppCard
+          variant="surface"
+          onPress={() => navigation.navigate('TeamList')}
+          accessibilityLabel="Manage teams"
+          style={styles.teamsBanner}>
+          <View style={styles.teamsBannerLeft}>
+            <View style={styles.teamsBannerIcon}>
+              <Layers size={18} color={colors.accentPrimary} strokeWidth={1.75} />
+            </View>
+            <View>
+              <AppText variant="bodyMedium">Team Management</AppText>
+              <AppText variant="caption" color="textSecondary">
+                {activeTeamsCount} active {activeTeamsCount === 1 ? 'team' : 'teams'} · Leads & memberships
+              </AppText>
+            </View>
+          </View>
+          <ChevronRight size={18} color={colors.textSecondary} />
+        </AppCard>
         <SearchInput
           value={search}
           onChangeText={setSearch}
@@ -106,6 +189,44 @@ export const EmployeeListScreen: React.FC = () => {
         <View style={styles.chipsWrap}>
           <FilterChips options={options} selected={filter} onSelect={setFilter} />
         </View>
+        {activeTeams.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              <Pressable
+                onPress={() => setTeamFilter('ALL')}
+                style={[
+                  styles.teamChip,
+                  teamFilter === 'ALL' && styles.teamChipActive,
+                ]}>
+                <AppText
+                  variant="micro"
+                  style={{
+                    color:
+                      teamFilter === 'ALL' ? colors.surface : colors.textSecondary,
+                  }}>
+                  All Teams
+                </AppText>
+              </Pressable>
+              {activeTeams.map(team => {
+                const selected = teamFilter === team.id;
+                return (
+                  <Pressable
+                    key={team.id}
+                    onPress={() => setTeamFilter(team.id)}
+                    style={[styles.teamChip, selected && styles.teamChipActive]}>
+                    <AppText
+                      variant="micro"
+                      style={{
+                        color: selected ? colors.surface : colors.textSecondary,
+                      }}>
+                      {team.name}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </ScrollView>
+        ) : null}
       </View>
 
       <FlatList
@@ -137,12 +258,56 @@ export const EmployeeListScreen: React.FC = () => {
                 tone={item.isActive ? 'sand' : 'terracotta'}
               />
               <View style={styles.rowText}>
-                <AppText variant="bodyMedium" numberOfLines={1}>
-                  {item.fullName}
-                </AppText>
+                <View style={styles.nameRow}>
+                  <AppText variant="bodyMedium" numberOfLines={1}>
+                    {item.fullName}
+                  </AppText>
+                  {item.isTeamLead ? (
+                    <View style={styles.leadMiniBadge}>
+                      <Crown size={11} color={colors.accentPrimary} />
+                      <AppText variant="micro" color="accentPrimary">
+                        Lead
+                      </AppText>
+                    </View>
+                  ) : null}
+                </View>
                 <AppText variant="caption" color="textSecondary" numberOfLines={1}>
-                  {item.jobTitle} · {openCount} active
+                  {item.jobTitle || 'Employee'} · {openCount} active
+                  {item.teams && item.teams.length > 0
+                    ? ` · ${item.teams.map(t => t.name ?? t.teamName).join(', ')}`
+                    : item.primaryTeam
+                      ? ` · ${item.primaryTeam.name}`
+                      : ''}
                 </AppText>
+                {item.availability ? (
+                  <View style={styles.presenceRow}>
+                    <View
+                      style={[
+                        styles.presenceDot,
+                        {
+                          backgroundColor: getPresenceVisual(
+                            item.availability.connectionStatus,
+                          ).dotColor,
+                        },
+                      ]}
+                    />
+                    <AppText variant="micro" color="textSecondary" numberOfLines={1}>
+                      {formatCombinedPresenceLabel(
+                        item.availability.connectionStatus,
+                        item.availability.workStatus,
+                      )}
+                      {item.availability.sessionStartedAt
+                        ? ` · Since ${formatClockTime(item.availability.sessionStartedAt)}`
+                        : ''}
+                      {item.availability.lastHeartbeatAt || item.availability.lastSeenAt
+                        ? ` · ${formatClockTime(
+                            (item.availability.lastHeartbeatAt ??
+                              item.availability.lastSeenAt)!,
+                          )}`
+                        : ''}
+                    </AppText>
+                  </View>
+                ) : null}
               </View>
               <View
                 style={[
@@ -204,8 +369,38 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     paddingBottom: spacing.xs,
+    gap: spacing.sm,
   },
-  chipsWrap: { marginTop: spacing.xs },
+  teamsBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.sm,
+  },
+  teamsBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  teamsBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  leadMiniBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentSoft,
+  },
+  chipsWrap: { marginTop: 2 },
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxl,
@@ -242,5 +437,28 @@ const styles = StyleSheet.create({
   inactiveBadge: {
     backgroundColor: colors.statusNotStartedBg,
     borderColor: colors.statusNotStartedBorder,
+  },
+  presenceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 2,
+  },
+  presenceDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  teamChip: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  teamChipActive: {
+    backgroundColor: colors.accentPrimary,
+    borderColor: colors.accentPrimary,
   },
 });

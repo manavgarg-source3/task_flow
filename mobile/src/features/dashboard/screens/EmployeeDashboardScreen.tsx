@@ -12,8 +12,13 @@ import {
   StatusPill,
   TaskCard,
 } from '../../../components';
-import { useEmployeeTasks, useReceivedBuzzerCalls } from '../../../services/hooks';
+import {
+  useEmployeeMeetings,
+  useEmployeeTasks,
+  useReceivedBuzzerCalls,
+} from '../../../services/hooks';
 import { EmployeeAvailabilityCard } from '../../availability/components/EmployeeAvailabilityCard';
+import { UpcomingMeetingsCard } from '../../meetings/components/UpcomingMeetingsCard';
 import { useChatUnreadSummary } from '../../chat/hooks/useChatQueries';
 import { formatUnreadBadge } from '../../chat/utils/chatHelpers';
 import { PersonalProductivityCard } from '../../personal/components/PersonalProductivityCard';
@@ -30,6 +35,10 @@ export const EmployeeDashboardScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const user = useAppSelector(state => state.auth.user);
   const { data: taskData } = useEmployeeTasks({ limit: 100 });
+  const { data: meetingsData, isLoading: meetingsLoading } = useEmployeeMeetings({
+    view: 'upcoming',
+    limit: 5,
+  });
   const { data: pendingBuzzerData } = useReceivedBuzzerCalls({
     page: 1,
     limit: 5,
@@ -99,8 +108,8 @@ export const EmployeeDashboardScreen: React.FC = () => {
       {/* Warm Greeting Header */}
       <View style={styles.headerRow}>
         <View style={styles.headerText}>
-          <AppText variant="caption" color="textSecondary">
-            Daily Briefing
+          <AppText variant="caption" color="accentPrimary" numberOfLines={1}>
+            CAD · Computer Application Division
           </AppText>
           <AppText variant="display" numberOfLines={1}>
             Hello, {employeeName.split(' ')[0]}
@@ -243,6 +252,18 @@ export const EmployeeDashboardScreen: React.FC = () => {
       {/* Employee Work Availability & Break Control */}
       <EmployeeAvailabilityCard
         onOpenHistory={() => navigation.navigate('EmployeeBreakHistory')}
+      />
+
+      {/* Upcoming Meetings & Calendar */}
+      <UpcomingMeetingsCard
+        role="EMPLOYEE"
+        meetings={meetingsData?.meetings ?? []}
+        isLoading={meetingsLoading}
+        timeZone={meetingsData?.meta?.timeZone}
+        onPressCalendar={() => navigation.navigate('MeetingCalendar')}
+        onPressMeeting={meetingId =>
+          navigation.navigate('MeetingDetails', { meetingId })
+        }
       />
 
       {/* Personal Productivity Summary (Strictly separate from Organization Tasks) */}

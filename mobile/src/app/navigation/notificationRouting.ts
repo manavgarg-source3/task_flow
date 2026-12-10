@@ -17,9 +17,13 @@ export interface ResolvedNavigationTarget {
     | 'CallEmployee'
     | 'SubmissionReview'
     | 'AdminTaskDetails'
+    | 'AssignmentGroupDetails'
     | 'EmployeeTaskDetails'
     | 'PersonalOccurrenceDetails'
-    | 'PersonalTaskDetails';
+    | 'PersonalTaskDetails'
+    | 'TeamDetails'
+    | 'MyTeams'
+    | 'MeetingDetails';
   params?: Record<string, string>;
 }
 
@@ -52,13 +56,17 @@ export function resolveNotificationNavigation(
     if (
       payload.conversationType === 'TASK' ||
       payload.eventType === 'CHAT_TASK_MESSAGE' ||
-      Boolean(payload.taskId)
+      Boolean(payload.taskId) ||
+      Boolean(payload.assignmentGroupId)
     ) {
       return {
         screen: 'TaskDiscussion',
         params: {
           conversationId: payload.conversationId,
           ...(payload.taskId ? { taskId: payload.taskId } : {}),
+          ...(payload.assignmentGroupId
+            ? { assignmentGroupId: payload.assignmentGroupId }
+            : {}),
           ...(payload.messageId ? { highlightMessageId: payload.messageId } : {}),
         },
       };
@@ -110,6 +118,23 @@ export function resolveNotificationNavigation(
     };
   }
 
+  const isMeeting =
+    payload.eventType === 'MEETING_SCHEDULED' ||
+    payload.eventType === 'MEETING_RESCHEDULED' ||
+    payload.eventType === 'MEETING_CANCELLED' ||
+    payload.eventType === 'MEETING_REMINDER' ||
+    payload.eventType === 'MEETING_INVITATION_UPDATED' ||
+    payload.eventType === 'MEETING_PARTICIPANT_REMOVED' ||
+    payload.targetScreen === 'MeetingDetails' ||
+    Boolean(payload.meetingId);
+
+  if (isMeeting && payload.meetingId) {
+    return {
+      screen: 'MeetingDetails',
+      params: { meetingId: payload.meetingId },
+    };
+  }
+
   if (payload.taskId) {
     if (auth.user.role === 'ADMIN') {
       if (payload.targetScreen === 'SubmissionReview') {
@@ -127,6 +152,35 @@ export function resolveNotificationNavigation(
       screen: 'EmployeeTaskDetails',
       params: { taskId: payload.taskId },
     };
+  }
+
+  if (payload.assignmentGroupId) {
+    if (auth.user.role === 'ADMIN') {
+      return {
+        screen: 'AssignmentGroupDetails',
+        params: { groupId: payload.assignmentGroupId },
+      };
+    }
+    return {
+      screen: 'TaskDiscussion',
+      params: { assignmentGroupId: payload.assignmentGroupId },
+    };
+  }
+
+  if (
+    payload.eventType === 'TEAM_MEMBER_ADDED' ||
+    payload.eventType === 'TEAM_MEMBER_REMOVED' ||
+    payload.eventType === 'TEAM_LEAD_APPOINTED' ||
+    payload.eventType === 'TEAM_LEAD_CHANGED' ||
+    payload.eventType === 'TEAM_STATUS_CHANGED'
+  ) {
+    if (auth.user.role === 'ADMIN' && payload.teamId) {
+      return {
+        screen: 'TeamDetails',
+        params: { teamId: payload.teamId },
+      };
+    }
+    return { screen: 'MyTeams' };
   }
 
   return null;

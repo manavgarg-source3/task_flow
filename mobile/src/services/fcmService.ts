@@ -92,6 +92,9 @@ export interface NotificationTapPayload {
   replyToMessageId?: string;
   conversationType?: string;
   taskId?: string;
+  meetingId?: string;
+  teamId?: string;
+  assignmentGroupId?: string;
   occurrenceId?: string;
   reminderId?: string;
   buzzerId?: string;
@@ -125,6 +128,12 @@ export function extractTapPayload(
       ? rawData.conversationType
       : undefined;
   const taskId = typeof rawData.taskId === 'string' ? rawData.taskId : undefined;
+  const meetingId = typeof rawData.meetingId === 'string' ? rawData.meetingId : undefined;
+  const teamId = typeof rawData.teamId === 'string' ? rawData.teamId : undefined;
+  const assignmentGroupId =
+    typeof rawData.assignmentGroupId === 'string'
+      ? rawData.assignmentGroupId
+      : undefined;
   const occurrenceId =
     typeof rawData.occurrenceId === 'string' ? rawData.occurrenceId : undefined;
   const reminderId =
@@ -141,6 +150,9 @@ export function extractTapPayload(
   if (
     !conversationId &&
     !taskId &&
+    !meetingId &&
+    !teamId &&
+    !assignmentGroupId &&
     !occurrenceId &&
     !buzzerId &&
     !targetScreen
@@ -154,6 +166,9 @@ export function extractTapPayload(
     replyToMessageId,
     conversationType,
     taskId,
+    meetingId,
+    teamId,
+    assignmentGroupId,
     occurrenceId,
     reminderId,
     buzzerId,

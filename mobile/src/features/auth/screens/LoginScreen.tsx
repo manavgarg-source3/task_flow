@@ -67,13 +67,13 @@ export const LoginScreen: React.FC = () => {
         keyboardShouldPersistTaps="handled">
         <View style={styles.headerBlock}>
           <AppText variant="micro" color="accentPrimary" style={styles.kicker}>
-            TaskFlow Workspace
+            CAD · Computer Application Division
           </AppText>
           <AppText variant="display" style={styles.heading}>
             Welcome back
           </AppText>
           <AppText variant="body" color="textSecondary">
-            Sign in with the credentials provided by your administrator.
+            Sign in to TaskFlow with the credentials provided by your administrator.
           </AppText>
         </View>
 

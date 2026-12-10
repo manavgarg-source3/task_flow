@@ -104,6 +104,20 @@ export async function getTaskConversation(
   }
 }
 
+export async function getBatchConversation(
+  groupId: string,
+): Promise<ChatConversation> {
+  try {
+    const res = await apiClient.get<{
+      success: boolean;
+      data: { conversation: ChatConversation };
+    }>(`/assignment-groups/${groupId}/conversation`);
+    return res.data.data.conversation;
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+}
+
 export async function listConversationMessages(
   conversationId: string,
   params: ListMessagesParams = {},
