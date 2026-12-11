@@ -10,14 +10,14 @@ export const SplashScreen: React.FC = () => {
       <View style={styles.brandMark}>
         <CheckSquare size={28} color={colors.surface} strokeWidth={1.75} />
       </View>
-      <View style={styles.divisionBadge}>
-        <AppText variant="micro" color="accentPrimary" style={styles.divisionText}>
-          CAD · COMPUTER APPLICATION DIVISION
-        </AppText>
-      </View>
       <AppText variant="display" color="textPrimary" style={styles.title}>
         TaskFlow
       </AppText>
+      <View style={styles.divisionBadge}>
+        <AppText variant="micro" color="accentPrimary" style={styles.divisionText}>
+          @ Computer Application Division
+        </AppText>
+      </View>
       <AppText variant="caption" color="textSecondary" style={styles.subtitle}>
         Restoring your workspace session...
       </AppText>
