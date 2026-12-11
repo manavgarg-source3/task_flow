@@ -25,11 +25,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppButton,
-  AppCard,
   AppHeader,
   AppInput,
   AppText,
   Avatar,
+  ErrorPopupModal,
   LoadingState,
   SearchInput,
 } from '../../../components';
@@ -53,14 +53,29 @@ import {
   toIstPickerDate,
 } from '../utils/meetingDateTime';
 
+function getStartOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
 function buildInitialDateTime(
   initialDateKey: string | undefined,
   hour: number,
   minute: number,
 ): Date {
+  const startOfToday = getStartOfToday();
   if (initialDateKey && /^\d{4}-\d{2}-\d{2}$/.test(initialDateKey)) {
     const [y, m, d] = initialDateKey.split('-').map(Number);
-    return new Date(y, m - 1, d, hour, minute, 0, 0);
+    const candidate = new Date(y, m - 1, d, hour, minute, 0, 0);
+    if (candidate.getTime() >= startOfToday.getTime()) {
+      if (candidate.getTime() < Date.now()) {
+        const bumped = new Date(Date.now() + 60 * 60 * 1000);
+        bumped.setMinutes(0, 0, 0);
+        return bumped;
+      }
+      return candidate;
+    }
   }
   const d = new Date();
   d.setHours(hour, minute, 0, 0);
@@ -264,6 +279,9 @@ export const ScheduleMeetingScreen: React.FC = () => {
     if (title.trim().length < 2) {
       return 'Meeting title must be at least 2 characters.';
     }
+    if (combinedStartEnd.start.getTime() < Date.now()) {
+      return 'Meeting date and start time cannot be in the past.';
+    }
     if (combinedStartEnd.end.getTime() <= combinedStartEnd.start.getTime()) {
       return 'End time must be strictly after start time.';
     }
@@ -365,14 +383,6 @@ export const ScheduleMeetingScreen: React.FC = () => {
             { paddingBottom: insets.bottom + spacing.xxxl },
           ]}
           keyboardShouldPersistTaps="handled">
-          {error ? (
-            <AppCard variant="surface" style={styles.errorBanner}>
-              <AppText variant="caption" color="error">
-                {error}
-              </AppText>
-            </AppCard>
-          ) : null}
-
           <AppInput
             label="Meeting Title / Topic"
             placeholder="e.g., Weekly Architecture Sync"
@@ -461,6 +471,9 @@ export const ScheduleMeetingScreen: React.FC = () => {
                     : endTimeObj
                 }
                 mode={pickerState.mode === 'date' ? 'date' : 'time'}
+                minimumDate={
+                  pickerState.mode === 'date' ? getStartOfToday() : undefined
+                }
                 display={Platform.OS === 'ios' ? 'spinner' : 'default'}
                 onChange={onPickerChange}
               />
@@ -670,6 +683,13 @@ export const ScheduleMeetingScreen: React.FC = () => {
       </Modal>
 
       {/* Participant Overlap Conflict Warning Modal */}
+      <ErrorPopupModal
+        visible={Boolean(error)}
+        title="Unable to Schedule Meeting"
+        message={error ?? ''}
+        onClose={() => setError(null)}
+      />
+
       <Modal
         visible={Boolean(conflictModalResult)}
         animationType="fade"

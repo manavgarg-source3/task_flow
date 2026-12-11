@@ -294,7 +294,10 @@ export const MeetingCalendarScreen: React.FC = () => {
               accessibilityRole="button"
               accessibilityLabel="Schedule new meeting"
               onPress={() =>
-                navigation.navigate('ScheduleMeeting', { initialDate: selectedDate })
+                navigation.navigate('ScheduleMeeting', {
+                  initialDate:
+                    selectedDate < todayDateKey ? todayDateKey : selectedDate,
+                })
               }
               style={styles.headerAddBtn}>
               <Plus size={18} color={colors.surface} strokeWidth={2.2} />
@@ -359,7 +362,8 @@ export const MeetingCalendarScreen: React.FC = () => {
                   label="Schedule Meeting"
                   onPress={() =>
                     navigation.navigate('ScheduleMeeting', {
-                      initialDate: selectedDate,
+                      initialDate:
+                        selectedDate < todayDateKey ? todayDateKey : selectedDate,
                     })
                   }
                   style={styles.emptyCta}

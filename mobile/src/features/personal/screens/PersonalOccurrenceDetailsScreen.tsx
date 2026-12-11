@@ -604,6 +604,15 @@ export const PersonalOccurrenceDetailsScreen: React.FC = () => {
               : customReminderDate
           }
           mode={pickerState.mode}
+          minimumDate={
+            pickerState.mode === 'date'
+              ? (() => {
+                  const t = new Date();
+                  t.setHours(0, 0, 0, 0);
+                  return t;
+                })()
+              : undefined
+          }
           display="default"
           onChange={handlePickerChange}
         />

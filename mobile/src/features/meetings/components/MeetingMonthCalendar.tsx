@@ -20,6 +20,7 @@ interface Props {
   weekFromDateKey: string;
   selectedDateKey: string;
   todayDateKey: string;
+  disablePastDates?: boolean;
   dayMarkers: Record<string, MeetingDayMarker>;
   onSelectDate: (dateKey: string) => void;
   onChangeMode: (mode: 'month' | 'week') => void;
@@ -41,6 +42,7 @@ export const MeetingMonthCalendar: React.FC<Props> = ({
   weekFromDateKey,
   selectedDateKey,
   todayDateKey,
+  disablePastDates = true,
   dayMarkers,
   onSelectDate,
   onChangeMode,
@@ -159,6 +161,7 @@ export const MeetingMonthCalendar: React.FC<Props> = ({
 
           const isSelected = cell.dateKey === selectedDateKey;
           const isToday = cell.dateKey === todayDateKey;
+          const isPastDate = disablePastDates && cell.dateKey < todayDateKey;
           const marker = dayMarkers[cell.dateKey];
           const count = marker?.total ?? 0;
 
@@ -171,10 +174,16 @@ export const MeetingMonthCalendar: React.FC<Props> = ({
           return (
             <Pressable
               key={cell.dateKey}
+              disabled={isPastDate}
               accessibilityRole="button"
-              accessibilityLabel={`Select ${cell.dateKey}${count > 0 ? `, ${count} meetings` : ''}`}
-              onPress={() => onSelectDate(cell.dateKey!)}
-              style={styles.cellWrapper}>
+              accessibilityState={{ disabled: isPastDate, selected: isSelected }}
+              accessibilityLabel={`Select ${cell.dateKey}${count > 0 ? `, ${count} meetings` : ''}${isPastDate ? ' (past date disabled)' : ''}`}
+              onPress={() => {
+                if (!isPastDate) {
+                  onSelectDate(cell.dateKey!);
+                }
+              }}
+              style={[styles.cellWrapper, isPastDate && styles.pastCellWrapper]}>
               <View
                 style={[
                   styles.dayBox,
@@ -186,6 +195,7 @@ export const MeetingMonthCalendar: React.FC<Props> = ({
                   tabularNums
                   style={[
                     styles.dayNumber,
+                    isPastDate && styles.pastNumberText,
                     isToday && !isSelected && styles.todayNumberText,
                     isSelected && styles.selectedNumberText,
                   ]}>
@@ -331,6 +341,12 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     paddingHorizontal: 2,
     alignItems: 'center',
+  },
+  pastCellWrapper: {
+    opacity: 0.38,
+  },
+  pastNumberText: {
+    color: colors.neutral,
   },
   dayBox: {
     width: '100%',

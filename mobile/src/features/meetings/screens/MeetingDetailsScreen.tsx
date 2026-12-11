@@ -25,6 +25,7 @@ import {
   AppText,
   Avatar,
   ConfirmModal,
+  ErrorPopupModal,
   ErrorState,
   LoadingState,
 } from '../../../components';
@@ -341,6 +342,13 @@ export const MeetingDetailsScreen: React.FC = () => {
         confirmLabel="Mark Completed"
         onConfirm={handleConfirmComplete}
         onCancel={() => setCompleteModalVisible(false)}
+      />
+
+      <ErrorPopupModal
+        visible={Boolean(actionError)}
+        title="Meeting Action Failed"
+        message={actionError ?? ''}
+        onClose={() => setActionError(null)}
       />
     </View>
   );

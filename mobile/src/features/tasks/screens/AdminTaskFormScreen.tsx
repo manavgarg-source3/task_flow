@@ -21,6 +21,7 @@ import {
   AppText,
   Avatar,
   DraftLink,
+  ErrorPopupModal,
   LinkBuilder,
 } from '../../../components';
 import { colors, radius, shadows, spacing, touchTarget } from '../../../theme';
@@ -61,6 +62,12 @@ const EXECUTION_MODES: Array<{
     hint: 'Separate task per member + shared team batch discussion.',
   },
 ];
+
+function getStartOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
 
 function makeIsoOffset(daysOffset: number, hour: number): string {
   const d = new Date();
@@ -302,6 +309,10 @@ export const AdminTaskFormScreen: React.FC = () => {
     }
     if (!startDate || !deadlineDate) {
       setError('Select both start date/time and deadline date/time.');
+      return;
+    }
+    if (!isEdit && startDate.getTime() < getStartOfToday().getTime()) {
+      setError('Start date cannot be in the past.');
       return;
     }
     if (deadlineDate.getTime() < startDate.getTime()) {
@@ -895,10 +906,20 @@ export const AdminTaskFormScreen: React.FC = () => {
             new Date()
           }
           mode={nativePicker.mode}
+          minimumDate={
+            nativePicker.mode === 'date' ? getStartOfToday() : undefined
+          }
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           onChange={handleNativePickerChange}
         />
       ) : null}
+
+      <ErrorPopupModal
+        visible={Boolean(error)}
+        title="Cannot Assign Task"
+        message={error ?? ''}
+        onClose={() => setError(null)}
+      />
 
       <Modal
         visible={pickerOpen}

@@ -5,6 +5,7 @@ export * from './ui/AppText';
 export * from './ui/Avatar';
 export * from './ui/ConfirmModal';
 export * from './ui/EmptyState';
+export * from './ui/ErrorPopupModal';
 export * from './ui/ErrorState';
 export * from './ui/FilterChips';
 export * from './ui/LinkBuilder';

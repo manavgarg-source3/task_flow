@@ -19,6 +19,7 @@ import {
   AppHeader,
   AppInput,
   AppText,
+  ErrorPopupModal,
   LoadingState,
 } from '../../../components';
 import { normalizeApiError } from '../../../services/apiClient';
@@ -1009,10 +1010,26 @@ export const PersonalTaskFormScreen: React.FC = () => {
                       : customReminderDate
             }
             mode={nativePicker.mode}
+            minimumDate={
+              nativePicker.mode === 'date'
+                ? (() => {
+                    const t = new Date();
+                    t.setHours(0, 0, 0, 0);
+                    return t;
+                  })()
+                : undefined
+            }
             display="default"
             onChange={handlePickerChange}
           />
         ) : null}
+
+        <ErrorPopupModal
+          visible={Boolean(error)}
+          title="Cannot Save Task"
+          message={error ?? ''}
+          onClose={() => setError(null)}
+        />
 
         <View style={styles.submitActions}>
           <AppButton

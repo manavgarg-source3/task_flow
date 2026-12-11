@@ -509,6 +509,87 @@ describe('Meetings Management Mobile UI Foundation (Prompt 1)', () => {
 
     expect(createMock).toHaveBeenCalledTimes(1);
   });
+
+  it('disables past dates in MeetingMonthCalendar and displays ErrorPopupModal for invalid ScheduleMeeting submissions', async () => {
+    const onSelectDate = jest.fn();
+    const { MeetingMonthCalendar } = require('../src/features/meetings/components/MeetingMonthCalendar');
+
+    const calTree = await renderWithRole(
+      'ADMIN',
+      <MeetingMonthCalendar
+        mode="month"
+        year={2030}
+        month={5}
+        weekFromDateKey="2030-05-12"
+        selectedDateKey="2030-05-15"
+        todayDateKey="2030-05-15"
+        dayMarkers={{}}
+        onSelectDate={onSelectDate}
+        onChangeMode={jest.fn()}
+        onPrevPeriod={jest.fn()}
+        onNextPeriod={jest.fn()}
+        onPressToday={jest.fn()}
+      />,
+    );
+
+    const pastCell = calTree.root.find(
+      n =>
+        typeof n.props.accessibilityLabel === 'string' &&
+        n.props.accessibilityLabel.includes('2030-05-14'),
+    );
+    expect(pastCell.props.disabled).toBe(true);
+    await act(async () => {
+      pastCell.props.onPress();
+    });
+    expect(onSelectDate).not.toHaveBeenCalled();
+
+    const futureCell = calTree.root.find(
+      n =>
+        typeof n.props.accessibilityLabel === 'string' &&
+        n.props.accessibilityLabel.includes('2030-05-16'),
+    );
+    expect(futureCell.props.disabled).toBe(false);
+    await act(async () => {
+      futureCell.props.onPress();
+    });
+    expect(onSelectDate).toHaveBeenCalledWith('2030-05-16');
+
+    // Verify ErrorPopupModal appears on ScheduleMeetingScreen validation error
+    jest.spyOn(hooks, 'useMeetingDetail').mockReturnValue({
+      data: undefined,
+      isLoading: false,
+    } as any);
+    jest.spyOn(hooks, 'useAdminEmployees').mockReturnValue({
+      data: { employees: [] },
+    } as any);
+    jest.spyOn(hooks, 'useAdminTeams').mockReturnValue({
+      data: { teams: [] },
+    } as any);
+    jest.spyOn(hooks, 'useCheckMeetingConflictsMutation').mockReturnValue({
+      mutateAsync: jest.fn(),
+      isPending: false,
+    } as any);
+    jest.spyOn(hooks, 'useCreateMeetingMutation').mockReturnValue({
+      mutateAsync: jest.fn(),
+      isPending: false,
+    } as any);
+    jest.spyOn(hooks, 'useUpdateMeetingMutation').mockReturnValue({
+      mutateAsync: jest.fn(),
+      isPending: false,
+    } as any);
+
+    const schedTree = await renderWithRole('ADMIN', <ScheduleMeetingScreen />);
+    const submitBtn = schedTree.root
+      .findAllByType(AppButton)
+      .find(b => b.props.label === 'Schedule Meeting');
+    await act(async () => {
+      await submitBtn!.props.onPress();
+    });
+
+    const popupText = collectText(schedTree);
+    expect(popupText).toContain('Unable to Schedule Meeting');
+    expect(popupText).toContain('Meeting title must be at least 2 characters.');
+  });
 });
 
 function collectTextNode(node: ReactTestRenderer.ReactTestInstance): string {
