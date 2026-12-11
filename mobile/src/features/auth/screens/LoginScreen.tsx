@@ -73,7 +73,7 @@ export const LoginScreen: React.FC = () => {
             Welcome back
           </AppText>
           <AppText variant="body" color="textSecondary">
-            Sign in to TaskFlow with the credentials provided by your administrator.
+            Sign in to your CAD TaskFlow account.
           </AppText>
         </View>
 
@@ -168,7 +168,7 @@ export const LoginScreen: React.FC = () => {
         </View>
 
         <AppText variant="micro" color="textSecondary" align="center" style={styles.footerNote}>
-          Accounts are managed by your organization administrator.
+          Accounts are managed by CAD incharge.
         </AppText>
       </ScrollView>
     </KeyboardAvoidingView>

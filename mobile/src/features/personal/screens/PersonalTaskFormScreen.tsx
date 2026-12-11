@@ -892,7 +892,7 @@ export const PersonalTaskFormScreen: React.FC = () => {
               <View style={styles.toggleLabelCol}>
                 <AppText variant="bodyMedium">Personal Reminders</AppText>
                 <AppText variant="micro" color="textSecondary">
-                  Local offline alerts + fallback push (off unless enabled)
+                  Reminders on this device, with optional phone notifications
                 </AppText>
               </View>
             </View>

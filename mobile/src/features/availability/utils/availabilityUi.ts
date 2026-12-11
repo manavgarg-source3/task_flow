@@ -102,7 +102,7 @@ export function getPresenceVisual(presence: ConnectionPresenceStatus) {
   }
   if (presence === 'CONNECTION_LOST') {
     return {
-      label: 'Connection Lost',
+      label: 'Offline',
       dotColor: colors.warning,
       textColor: colors.statusBreakText,
     };
@@ -123,8 +123,8 @@ export function formatCombinedPresenceLabel(
   }
   if (presence === 'CONNECTION_LOST') {
     return workStatus === 'ON_BREAK'
-      ? 'Connection Lost · On Break'
-      : 'Connection Lost';
+      ? 'Offline · On Break'
+      : 'Offline';
   }
   if (workStatus === 'ON_BREAK') {
     return 'Online · On Break';

@@ -157,7 +157,7 @@ export const DirectChatScreen: React.FC = () => {
           <AppText variant="micro" color="textSecondary">
             {controller.socketState === 'reconnecting'
               ? 'Reconnecting chat...'
-              : 'Offline · Messages will sync on reconnect'}
+              : 'You are offline. Messages will send when you reconnect.'}
           </AppText>
         </View>
       ) : null}

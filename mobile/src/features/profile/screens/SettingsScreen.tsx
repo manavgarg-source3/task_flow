@@ -59,7 +59,7 @@ export const SettingsScreen: React.FC = () => {
         <View style={styles.group}>
           <View style={[styles.row, styles.rowBorder]}>
             <View style={styles.toggleText}>
-              <AppText variant="bodyMedium">Push Notifications</AppText>
+              <AppText variant="bodyMedium">Phone Notifications</AppText>
               <AppText variant="caption" color="textSecondary">
                 Real-time mobile alerts
               </AppText>
@@ -132,13 +132,13 @@ export const SettingsScreen: React.FC = () => {
         <View style={styles.group}>
           <View style={[styles.row, styles.rowBorder]}>
             <View style={styles.toggleText}>
-              <AppText variant="bodyMedium">Direct Chat Push Alerts</AppText>
+              <AppText variant="bodyMedium">New Direct Messages</AppText>
               <AppText variant="caption" color="textSecondary">
                 Independent of task deadline and buzzer alerts
               </AppText>
             </View>
             <Switch
-              accessibilityLabel="Direct chat push alerts"
+              accessibilityLabel="New direct message notifications"
               value={effectivePrefs.chatDirectPushEnabled}
               onValueChange={val => {
                 updatePrefs.mutate({ chatDirectPushEnabled: val });
@@ -150,13 +150,13 @@ export const SettingsScreen: React.FC = () => {
 
           <View style={[styles.row, styles.rowBorder]}>
             <View style={styles.toggleText}>
-              <AppText variant="bodyMedium">Task Discussion Push Alerts</AppText>
+              <AppText variant="bodyMedium">Task Discussion Updates</AppText>
               <AppText variant="caption" color="textSecondary">
                 New messages & replies in organization task chats
               </AppText>
             </View>
             <Switch
-              accessibilityLabel="Task discussion push alerts"
+              accessibilityLabel="Task discussion notifications"
               value={effectivePrefs.chatTaskPushEnabled}
               onValueChange={val => {
                 updatePrefs.mutate({ chatTaskPushEnabled: val });
@@ -170,7 +170,7 @@ export const SettingsScreen: React.FC = () => {
             <View style={styles.toggleText}>
               <AppText variant="bodyMedium">Mute Active Conversation</AppText>
               <AppText variant="caption" color="textSecondary">
-                Suppress chat push alerts while viewing that thread
+                Pause alerts while viewing a conversation
               </AppText>
             </View>
             <Switch

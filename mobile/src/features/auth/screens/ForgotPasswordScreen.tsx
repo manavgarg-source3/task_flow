@@ -46,7 +46,7 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation, route }) => 
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
           <AppText variant="body" color="textSecondary" style={styles.intro}>
-            Enter your registered email address. In production, a 6-digit verification code will be sent via Resend.
+            Enter your CAD account email address to receive password reset instructions.
           </AppText>
 
           <AppInput

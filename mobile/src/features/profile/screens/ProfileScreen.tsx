@@ -151,6 +151,9 @@ export const ProfileScreen: React.FC = () => {
           <AppText variant="micro" color="textSecondary" style={styles.sectionLabel}>
             Account
           </AppText>
+          <AppText variant="caption" color="textSecondary" style={styles.accountNote}>
+            Accounts are managed by CAD incharge.
+          </AppText>
           <View style={styles.group}>
             <ProfileRow
               icon={<Settings size={18} color={colors.textPrimary} strokeWidth={1.75} />}
@@ -192,7 +195,7 @@ export const ProfileScreen: React.FC = () => {
             signOut({
               notice: result.serverRevoked
                 ? undefined
-                : 'Signed out locally. Server session revocation is pending network reconnection.',
+                : 'Signed out on this device. Reconnect to complete sign-out.',
             }),
           );
         }}
@@ -213,7 +216,7 @@ export const ProfileScreen: React.FC = () => {
             signOut({
               notice: result.serverRevoked
                 ? 'All active sessions have been signed out.'
-                : 'Signed out locally. Server session revocation is pending network reconnection.',
+                : 'Signed out on this device. Reconnect to complete sign-out on your other devices.',
             }),
           );
         }}
@@ -234,6 +237,7 @@ const styles = StyleSheet.create({
   profileInfo: { flex: 1, gap: 2 },
   section: { marginTop: spacing.md },
   sectionLabel: { marginBottom: spacing.xs },
+  accountNote: { marginTop: -spacing.xs, marginBottom: spacing.sm },
   group: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,

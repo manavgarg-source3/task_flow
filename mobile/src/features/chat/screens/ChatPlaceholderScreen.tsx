@@ -6,7 +6,6 @@ import { ApiClientError } from '../../../services/apiClient';
 import { colors, spacing } from '../../../theme';
 import {
   useConversationDetails,
-  useConversationMessages,
   useConversationRealtimeSync,
   useTaskConversation,
 } from '../hooks/useChatQueries';
@@ -25,10 +24,7 @@ type PlaceholderRoute = RouteProp<
   'ChatPlaceholder'
 >;
 
-/**
- * Phase 1-3 navigation & deep-link container with server-side authorization gate.
- * Full polished chat thread & inbox UI belong to Phase 4.
- */
+/** Compatibility route for older chat links. */
 export function ChatPlaceholderScreen() {
   const navigation = useNavigation();
   const route = useRoute<PlaceholderRoute>();
@@ -44,14 +40,6 @@ export function ChatPlaceholderScreen() {
   const detailsQuery = useConversationDetails(
     resolvedConversationId,
     Boolean(resolvedConversationId),
-  );
-
-  const messagesQuery = useConversationMessages(
-    resolvedConversationId,
-    params.highlightMessageId
-      ? { aroundMessageId: params.highlightMessageId, limit: 30 }
-      : { limit: 30 },
-    Boolean(resolvedConversationId && detailsQuery.isSuccess),
   );
 
   const { markRead } = useConversationRealtimeSync(resolvedConversationId);
@@ -109,14 +97,9 @@ export function ChatPlaceholderScreen() {
               </AppText>
               <AppText variant="body" color="textSecondary">
                 {params.mode === 'TASK'
-                  ? 'Task discussion API foundation is registered for this task.'
-                  : 'Direct chat API foundation is registered for this conversation.'}
+                  ? 'This task conversation is unavailable right now. Return to the task and try again.'
+                  : 'This conversation is unavailable right now. Open it from your chat list.'}
               </AppText>
-              {messagesQuery.data ? (
-                <AppText variant="caption" color="neutral" style={styles.meta}>
-                  {`${messagesQuery.data.messages.length} message(s) synchronized${params.highlightMessageId ? ` • Focused: ${params.highlightMessageId}` : ''}`}
-                </AppText>
-              ) : null}
             </>
           )}
         </AppCard>
@@ -135,8 +118,5 @@ const styles = StyleSheet.create({
   },
   heading: {
     marginBottom: spacing.sm,
-  },
-  meta: {
-    marginTop: spacing.xs,
   },
 });

@@ -78,8 +78,8 @@ export function getSenderBuzzerPresentation(
       };
     case 'FAILED':
       return {
-        label: 'Failed',
-        detail: call.failureReason ?? 'Push delivery failed',
+        label: 'Delivery issue',
+        detail: 'Could not deliver the buzzer alert. Please try again.',
         bgColor: colors.statusRejectedBg,
         borderColor: colors.statusRejectedBorder,
         textColor: colors.statusRejectedText,
@@ -88,10 +88,10 @@ export function getSenderBuzzerPresentation(
     default:
       if (call.pushDispatched) {
         return {
-          label: 'Sent to push provider',
+          label: 'Alert sent',
           detail: call.pushSentAt
-            ? `Accepted by FCM at ${formatBuzzerTime(call.pushSentAt)} · Waiting for acknowledgement`
-            : 'Accepted by push provider · Waiting for acknowledgement',
+            ? `Sent at ${formatBuzzerTime(call.pushSentAt)} · Waiting for acknowledgement`
+            : 'Waiting for employee acknowledgement',
           bgColor: colors.statusSubmittedBg,
           borderColor: colors.statusSubmittedBorder,
           textColor: colors.statusSubmittedText,
@@ -99,9 +99,7 @@ export function getSenderBuzzerPresentation(
       }
       return {
         label: 'Sending',
-        detail:
-          call.failureReason ??
-          'Queued in outbox · Waiting for push provider dispatch',
+        detail: 'Preparing buzzer alert...',
         bgColor: colors.statusInProgressBg,
         borderColor: colors.statusInProgressBorder,
         textColor: colors.statusInProgressText,

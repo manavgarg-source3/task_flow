@@ -134,7 +134,7 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
         border: colors.statusBreakBorder,
         textColor: pVis.textColor,
         badgeLabel: combinedLabel,
-        helper: 'Connection lost — will sync automatically once reconnected.',
+        helper: 'You are offline. Your status will update when you reconnect.',
       };
     }
 
@@ -153,7 +153,7 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
     if (workStatus === 'AVAILABLE') {
       return {
         ...base,
-        badgeLabel: isOffline ? `${combinedLabel} (Syncing)` : combinedLabel,
+        badgeLabel: combinedLabel,
         helper: sessionStartedAt
           ? `Online since ${formatClockTime(sessionStartedAt)} · You are available for work.`
           : 'You are online and available for work.',
@@ -295,11 +295,11 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
           <View style={styles.offlineTextWrap}>
             <AppText variant="micro" color="textPrimary">
               {socketState === 'reconnecting'
-                ? 'Connection lost · Reconnecting...'
-                : 'Offline · Live connection unavailable'}
+                ? 'Reconnecting...'
+                : 'You are offline'}
             </AppText>
             <AppText variant="micro" color="textSecondary">
-              Your real-time status will synchronize once connected.
+              Your status will update when you reconnect.
             </AppText>
           </View>
         </View>
@@ -309,7 +309,7 @@ export const EmployeeAvailabilityCard: React.FC<EmployeeAvailabilityCardProps> =
         <View style={styles.loadingRow}>
           <ActivityIndicator size="small" color={colors.accentPrimary} />
           <AppText variant="caption" color="textSecondary">
-            Syncing availability...
+            Loading availability...
           </AppText>
         </View>
       ) : isError ? (
