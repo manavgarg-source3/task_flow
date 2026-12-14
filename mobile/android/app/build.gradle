@@ -88,7 +88,7 @@ android {
         }
     }
     defaultConfig {
-        applicationId "com.taskflow"
+        applicationId "com.cad.taskflow"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
