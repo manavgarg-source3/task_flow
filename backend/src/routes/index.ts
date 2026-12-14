@@ -11,6 +11,7 @@ import { createPersonalTasksRouter } from '../modules/personalTasks/personalTask
 import { createTasksRouter } from '../modules/tasks/tasks.routes';
 import { createMeetingsRouter } from '../modules/meetings/meetings.routes';
 import { createTeamsRouter } from '../modules/teams/teams.routes';
+import { createVoiceNotesRouter } from '../modules/voiceNotes/voiceNotes.routes';
 import { createHealthRouter, HealthRouterDeps } from './health.routes';
 
 export interface V1RouterOptions {
@@ -32,5 +33,6 @@ export function createV1Router({ env, healthDeps }: V1RouterOptions): Router {
   router.use(createAvailabilityRouter(env));
   router.use(createChatRouter(env));
   router.use(createMeetingsRouter(env));
+  router.use(createVoiceNotesRouter(env));
   return router;
 }

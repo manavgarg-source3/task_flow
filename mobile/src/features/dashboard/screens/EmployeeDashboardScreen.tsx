@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AlertCircle, BarChart3, BellOff, BellRing, ChevronRight, MessageSquare } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '../../../app/store';
@@ -16,12 +16,15 @@ import {
   useEmployeeMeetings,
   useEmployeeTasks,
   useReceivedBuzzerCalls,
+  useVoiceNotes,
 } from '../../../services/hooks';
 import { EmployeeAvailabilityCard } from '../../availability/components/EmployeeAvailabilityCard';
 import { UpcomingMeetingsCard } from '../../meetings/components/UpcomingMeetingsCard';
 import { useChatUnreadSummary } from '../../chat/hooks/useChatQueries';
 import { formatUnreadBadge } from '../../chat/utils/chatHelpers';
 import { PersonalProductivityCard } from '../../personal/components/PersonalProductivityCard';
+import { VoiceNotesQuickCard } from '../../voiceNotes/components/VoiceNotesQuickCard';
+import { recoverInterruptedDrafts } from '../../voiceNotes/engine/VoiceAudioEngine';
 import { useNotificationPermissionStatus } from '../../../services/useNotificationPermission';
 import { colors, radius, spacing, touchTarget } from '../../../theme';
 import {
@@ -45,6 +48,17 @@ export const EmployeeDashboardScreen: React.FC = () => {
     status: 'PENDING',
   });
   const { data: chatUnreadData } = useChatUnreadSummary();
+  const { data: voiceNotesData } = useVoiceNotes({ page: 1, limit: 1 });
+  const [pendingVoiceDraftsCount, setPendingVoiceDraftsCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      recoverInterruptedDrafts(user?.id)
+        .then(list => setPendingVoiceDraftsCount(list.length))
+        .catch(() => setPendingVoiceDraftsCount(0));
+    }, [user?.id]),
+  );
+
   const chatUnreadBadge = formatUnreadBadge(chatUnreadData?.totalUnreadCount ?? 0);
   const { permissionDenied, requestOrOpenSettings } = useNotificationPermissionStatus();
 
@@ -264,6 +278,14 @@ export const EmployeeDashboardScreen: React.FC = () => {
         onPressMeeting={meetingId =>
           navigation.navigate('MeetingDetails', { meetingId })
         }
+      />
+
+      {/* Voice Notes Quick Entry */}
+      <VoiceNotesQuickCard
+        savedCount={voiceNotesData?.meta?.total ?? 0}
+        pendingLocalCount={pendingVoiceDraftsCount}
+        onPressRecord={() => navigation.navigate('VoiceRecorder')}
+        onPressLibrary={() => navigation.navigate('VoiceNotesLibrary')}
       />
 
       {/* Personal Productivity Summary (Strictly separate from Organization Tasks) */}

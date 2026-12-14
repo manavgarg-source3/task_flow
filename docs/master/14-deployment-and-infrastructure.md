@@ -47,6 +47,7 @@ TaskFlow splits server responsibilities into **two Node.js processes** plus a Po
 - `MONTHLY_REPORT_CRON_INTERVAL_MS` (`3600000`), `MONTHLY_REPORT_SEND_DAY` (`1`), `MONTHLY_REPORT_SEND_HOUR_UTC` (`8`)
 - `BUZZER_EXPIRY_SECONDS` (`120`), `BUZZER_RATE_LIMIT_MAX` (`3` — *parsed but un-enforced*), `BUZZER_RATE_LIMIT_WINDOW_SECONDS` (`300` — *parsed but un-enforced*)
 - `PRESENCE_HEARTBEAT_INTERVAL_MS` (`25000`), `PRESENCE_HEARTBEAT_TIMEOUT_MS` (`60000`)
+- `VOICE_STORAGE_PROVIDER` (`local`), `VOICE_STORAGE_LOCAL_DIR` (`storage/voice-notes`), `VOICE_MAX_FILE_BYTES` (`52428800`), `VOICE_USER_QUOTA_BYTES` (`524288000`), `VOICE_SIGNED_URL_TTL_SECONDS` (`900`), `VOICE_TOKEN_SECRET` (optional dedicated HMAC secret; falls back to `JWT_ACCESS_SECRET` domain key)
 - Initial Admin seed CLI (`npm run seed:admin`): `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME`
 
 ### 2.3 External Notification Credentials
@@ -97,6 +98,6 @@ TaskFlow splits server responsibilities into **two Node.js processes** plus a Po
    - Trust proxy headers if `X-Forwarded-For` is needed by `express-rate-limit` (`app.set('trust proxy', 1)` — verify before enabling if relying on per-IP rate limiting behind Nginx!).
 
 ### 4.2 Backups & Monitoring
-- **Backups**: Automated daily `pg_dump` backups with WAL archiving / off-host replication (PostgreSQL holds users, org tasks, submissions, personal tasks, and all chat history).
+- **Backups**: Automated daily `pg_dump` backups with WAL archiving / off-host replication (PostgreSQL holds users, org tasks, submissions, personal tasks, meetings, voice note metadata, and chat history), PLUS disk backup/snapshot of `VOICE_STORAGE_LOCAL_DIR` (outside web root, defaulting to `backend/storage/voice-notes`) so audio binaries stay consistent with `VoiceNote` metadata rows.
 - **Health Checks**: `GET /api/v1/health` (`backend/src/app.ts`) for liveness/DB readiness monitoring.
 - **Monitoring Gap**: Structured `pino` logs should be shipped/rotated on the VM; no APM/error alerting (Sentry) or Dead-Letter Outbox alert monitor is currently built.

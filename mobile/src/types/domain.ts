@@ -1307,4 +1307,162 @@ export interface MeetingConflictCheckResult {
   conflictingEmployees: MeetingParticipantConflict[];
 }
 
+export type VoiceNoteUploadStatus =
+  | 'PENDING_UPLOAD'
+  | 'UPLOADING'
+  | 'UPLOADED'
+  | 'FAILED'
+  | 'DELETED';
+
+export type VoiceRecorderLifecycleState =
+  | 'IDLE'
+  | 'RECORDING'
+  | 'PAUSED'
+  | 'FINALIZING'
+  | 'SAVED'
+  | 'UPLOADING'
+  | 'UPLOAD_FAILED';
+
+export interface VoiceNoteMarkerItem {
+  id: string;
+  voiceNoteId: string;
+  positionMs: number;
+  label: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VoiceNoteSharingStatus = 'PRIVATE' | 'SHARED' | 'REVOKED';
+export type VoiceNoteLinkFilter =
+  | 'ALL'
+  | 'LINKED'
+  | 'UNLINKED'
+  | 'PRIVATE'
+  | 'SHARED';
+
+export interface VoiceNoteTaskLinkItem {
+  id: string;
+  voiceNoteId: string;
+  taskId: string;
+  taskTitle: string;
+  taskStatus: TaskStatus;
+  taskPriority: TaskPriority;
+  executionMode: TaskExecutionMode;
+  sourceTeamName: string | null;
+  contextNote: string | null;
+  sharingStatus: VoiceNoteSharingStatus;
+  linkedAt: string;
+  sharedAt: string | null;
+}
+
+export interface VoiceNoteLinkableTask {
+  id: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  executionMode: TaskExecutionMode;
+  sourceTeamName: string | null;
+  submissionDeadline: string;
+  alreadyLinked: boolean;
+}
+
+export interface VoiceNoteAuditEventItem {
+  id: string;
+  voiceNoteId: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  actorId: string;
+  actorName: string;
+  action: 'LINKED' | 'UNLINKED' | 'CONTEXT_UPDATED' | 'SHARED' | 'REVOKED';
+  previousStatus: VoiceNoteSharingStatus | null;
+  nextStatus: VoiceNoteSharingStatus | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface TaskVoiceNoteItem {
+  linkId: string;
+  taskId: string;
+  contextNote: string | null;
+  sharingStatus: VoiceNoteSharingStatus;
+  linkedAt: string;
+  sharedAt: string | null;
+  voiceNote: {
+    id: string;
+    title: string;
+    ownerId: string;
+    ownerName: string;
+    isOwner: boolean;
+    durationMs: number;
+    recordingStartedAt: string;
+    uploadStatus: VoiceNoteUploadStatus;
+    markerCount: number;
+    markers: VoiceNoteMarkerItem[];
+  };
+}
+
+export interface VoiceNoteItem {
+  id: string;
+  ownerId: string;
+  ownerName?: string | null;
+  isOwner?: boolean;
+  title: string;
+  mimeType: string;
+  originalFilename: string | null;
+  fileSizeBytes: number;
+  checksumSha256: string | null;
+  durationMs: number;
+  recordingStartedAt: string;
+  recordingEndedAt: string | null;
+  uploadStatus: VoiceNoteUploadStatus;
+  uploadError: string | null;
+  linkedTaskId: string | null;
+  linkedTaskCount?: number;
+  sharedTaskCount?: number;
+  linkedTasks?: VoiceNoteTaskLinkItem[];
+  markerCount: number;
+  markers: VoiceNoteMarkerItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VoiceUploadDescriptor {
+  uploadToken: string;
+  expiresAt: string;
+  uploadUrl: string;
+  completeUrl: string;
+  maxFileBytes: number;
+}
+
+export interface VoicePlaybackDescriptor {
+  playbackUrl: string;
+  expiresAt: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  durationMs: number;
+}
+
+export interface LocalVoiceDraft {
+  localId: string;
+  ownerId: string | null;
+  clientRequestId: string;
+  serverId?: string;
+  title: string;
+  filePath: string;
+  mimeType: string;
+  durationMs: number;
+  fileSizeBytes?: number;
+  recordingStartedAt: string;
+  recordingEndedAt?: string;
+  status: VoiceRecorderLifecycleState;
+  uploadError?: string | null;
+  markers: Array<{
+    localMarkerId: string;
+    positionMs: number;
+    label: string;
+    createdAt: string;
+  }>;
+  updatedAt: string;
+}
+
 export * from '../features/chat/types/chatTypes';

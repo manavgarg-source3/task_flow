@@ -31,6 +31,25 @@ import {
   UpdateMeetingPayload,
 } from './meetingsService';
 import {
+  addVoiceNoteMarker,
+  deleteVoiceNote,
+  deleteVoiceNoteMarker,
+  getVoiceNoteDetails,
+  getVoiceNoteTaskLinks,
+  linkVoiceNoteToTask,
+  listLinkableTasks,
+  listTaskVoiceNotes,
+  listVoiceNotes,
+  ListVoiceNotesParams,
+  unlinkVoiceNoteFromTask,
+  updateVoiceNoteMarker,
+  updateVoiceNoteTaskContext,
+  updateVoiceNoteTaskSharing,
+  updateVoiceNoteTitle,
+} from './voiceNotesService';
+import { uploadVoiceDraftWithRetry } from '../features/voiceNotes/engine/VoiceAudioEngine';
+import { LocalVoiceDraft } from '../types/domain';
+import {
   acknowledgeBuzzerCall,
   cancelBuzzerCall,
   createBuzzerCall,
@@ -1431,6 +1450,210 @@ export function useCompleteMeetingMutation(meetingId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
       qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+// ==========================================
+// Voice Notes (Prompt 1)
+// ==========================================
+
+export function useVoiceNotes(params: ListVoiceNotesParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.voiceNotes(params as Record<string, unknown>),
+    queryFn: () => listVoiceNotes(params),
+  });
+}
+
+export function useVoiceNoteDetails(voiceNoteId: string) {
+  return useQuery({
+    queryKey: queryKeys.voiceNoteDetail(voiceNoteId),
+    queryFn: () => getVoiceNoteDetails(voiceNoteId),
+    enabled: Boolean(voiceNoteId),
+  });
+}
+
+export function useUploadVoiceDraftMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (draft: LocalVoiceDraft) => uploadVoiceDraftWithRetry(draft),
+    onSuccess: (note) => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.setQueryData(queryKeys.voiceNoteDetail(note.id), note);
+    },
+  });
+}
+
+export function useUpdateVoiceNoteTitleMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (title: string) => updateVoiceNoteTitle(voiceNoteId, title),
+    onSuccess: (note) => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.setQueryData(queryKeys.voiceNoteDetail(voiceNoteId), note);
+    },
+  });
+}
+
+export function useAddVoiceMarkerMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { positionMs: number; label: string }) =>
+      addVoiceNoteMarker(voiceNoteId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+    },
+  });
+}
+
+export function useUpdateVoiceMarkerMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      markerId: string;
+      label?: string;
+      positionMs?: number;
+    }) =>
+      updateVoiceNoteMarker(voiceNoteId, payload.markerId, {
+        label: payload.label,
+        positionMs: payload.positionMs,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+    },
+  });
+}
+
+export function useDeleteVoiceMarkerMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (markerId: string) =>
+      deleteVoiceNoteMarker(voiceNoteId, markerId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+    },
+  });
+}
+
+export function useDeleteVoiceNoteMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => deleteVoiceNote(voiceNoteId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.removeQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+    },
+  });
+}
+
+export function useLinkableTasks(
+  voiceNoteId: string,
+  search?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.voiceNoteLinkableTasks(voiceNoteId, search),
+    queryFn: () => listLinkableTasks(voiceNoteId, search),
+    enabled: Boolean(voiceNoteId) && enabled,
+  });
+}
+
+export function useVoiceNoteTaskLinks(voiceNoteId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.voiceNoteTaskLinks(voiceNoteId),
+    queryFn: () => getVoiceNoteTaskLinks(voiceNoteId),
+    enabled: Boolean(voiceNoteId) && enabled,
+  });
+}
+
+export function useTaskVoiceNotes(taskId: string) {
+  return useQuery({
+    queryKey: queryKeys.taskVoiceNotes(taskId),
+    queryFn: () => listTaskVoiceNotes(taskId),
+    enabled: Boolean(taskId),
+  });
+}
+
+export function useLinkVoiceNoteToTaskMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { taskId: string; contextNote?: string }) =>
+      linkVoiceNoteToTask(voiceNoteId, payload),
+    onSuccess: link => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+      qc.invalidateQueries({
+        queryKey: queryKeys.voiceNoteTaskLinks(voiceNoteId),
+      });
+      qc.invalidateQueries({
+        queryKey: queryKeys.taskVoiceNotes(link.taskId),
+      });
+    },
+  });
+}
+
+export function useUpdateVoiceNoteTaskContextMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { taskId: string; contextNote: string | null }) =>
+      updateVoiceNoteTaskContext(
+        voiceNoteId,
+        payload.taskId,
+        payload.contextNote,
+      ),
+    onSuccess: link => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+      qc.invalidateQueries({
+        queryKey: queryKeys.voiceNoteTaskLinks(voiceNoteId),
+      });
+      qc.invalidateQueries({
+        queryKey: queryKeys.taskVoiceNotes(link.taskId),
+      });
+    },
+  });
+}
+
+export function useUnlinkVoiceNoteFromTaskMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) =>
+      unlinkVoiceNoteFromTask(voiceNoteId, taskId),
+    onSuccess: (_res, taskId) => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+      qc.invalidateQueries({
+        queryKey: queryKeys.voiceNoteTaskLinks(voiceNoteId),
+      });
+      qc.invalidateQueries({ queryKey: queryKeys.taskVoiceNotes(taskId) });
+    },
+  });
+}
+
+export function useUpdateVoiceNoteTaskSharingMutation(voiceNoteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      taskId: string;
+      sharingStatus: 'PRIVATE' | 'SHARED';
+    }) =>
+      updateVoiceNoteTaskSharing(
+        voiceNoteId,
+        payload.taskId,
+        payload.sharingStatus,
+      ),
+    onSuccess: link => {
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNotesRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.voiceNoteDetail(voiceNoteId) });
+      qc.invalidateQueries({
+        queryKey: queryKeys.voiceNoteTaskLinks(voiceNoteId),
+      });
+      qc.invalidateQueries({
+        queryKey: queryKeys.taskVoiceNotes(link.taskId),
+      });
     },
   });
 }

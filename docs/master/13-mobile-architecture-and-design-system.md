@@ -20,7 +20,9 @@ This document describes the React Native CLI client architecture (`mobile/packag
   - Icons: `lucide-react-native` `^1.0.1` + `react-native-svg` `^15.15.4`.
   - Date/Time Picker: `@react-native-community/datetimepicker` `^9.1.0`.
   - Push & Local Notifications: `@react-native-firebase/app` + `@react-native-firebase/messaging` `^27.2.0`, `@notifee/react-native` `^9.1.8`.
-  - Custom Native Module (Android only): `BuzzerSoundModule.kt` (`mobile/android/app/src/main/java/com/taskflow/BuzzerSoundModule.kt`) exposing `playBuzzer()` / `stopBuzzer()` using `res/raw/office_buzzer.wav`. No iOS Swift/Obj-C equivalent exists.
+  - Custom Native Modules:
+    - Android & iOS Voice Audio Bridge (`VoiceAudioModule.kt` + `VoiceRecordingService.kt`, and `VoiceAudioModule.swift` + `VoiceAudioBridge.m`): native M4A/AAC recording with pause/resume/interruption focus handling, Android foreground microphone service (`FOREGROUND_SERVICE_MICROPHONE`), authenticated streaming playback + seeking, chunked binary upload, and JSON local draft recovery index (`voice_notes_index.json`).
+    - Android Buzzer Audio (`BuzzerSoundModule.kt`): exposes `playBuzzer()` / `stopBuzzer()` using `res/raw/office_buzzer.wav`. No iOS buzzer equivalent exists.
 
 ---
 
@@ -41,6 +43,7 @@ mobile/src/
 │   ├── admin/               # Dashboard, Tasks, Employees, Activity, Submissions, Buzzer, Profile
 │   ├── employee/            # Dashboard, My Tasks, Task Details, Submission, Break/Availability, Buzzer, Profile
 │   ├── chat/                # Inbox, DirectChat, TaskDiscussion, Search, NotificationSettings, realtime/, hooks/
+│   ├── voiceNotes/          # Library (link/privacy filters), Recorder, Details (Linked Tasks, LinkTaskModal, ShareVoiceNoteModal), TaskVoiceNotesSection, engine/
 │   ├── notifications/       # NotificationCenterScreen
 │   ├── personal/            # PersonalTasksList, Create/Edit, Details, OccurrenceDetails, Analytics, Reports
 │   └── workspace/           # Unused workspaceSlice.ts

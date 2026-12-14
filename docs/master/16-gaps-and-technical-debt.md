@@ -120,4 +120,9 @@ This audit classifies incomplete features, bugs, dead code, security gaps, scala
 - Uncommitted/stray artifacts in workspace root (`a.out`, `taskflow_dev.dump`).
 
 ### L3. Unverified Real-Device Behaviors
-- Real-device Android & iOS FCM remote push receipt (background/killed state), cold-start notification tap routing under real APNs/FCM tokens, custom `office_buzzer.wav` playback while device is locked/Doze, and Xcode iOS release archive remain unverified end-to-end on physical hardware.
+- Real-device Android & iOS FCM remote push receipt (background/killed state), cold-start notification tap routing under real APNs/FCM tokens, custom `office_buzzer.wav` playback while device is locked/Doze, physical Android microphone recording (`MediaRecorder` + foreground service) & iOS Xcode CocoaPods/AVFoundation recording build remain unverified end-to-end on physical hardware.
+
+### L4. Voice Notes Scope & Operational Assumptions
+- `VoiceAudioModule.swift` + `VoiceAudioBridge.m` implement iOS AVFoundation audio capture/playback/upload/recovery parity in source, but iOS compilation (`xcodebuild`), CocoaPods integration, and real iPhone interruption/background behavior cannot be compiled or tested on the Windows development host.
+- Private audio binaries are stored on the backend host filesystem (`VOICE_STORAGE_LOCAL_DIR`, defaulting to `backend/storage/voice-notes`) rather than cloud S3 object storage; multi-server horizontal scaling requires moving `VoiceAudioStorageAdapter` to shared S3-compatible private storage (architecture already abstracted behind `voiceStorage.ts`).
+- Revoking sharing (`SHARED -> PRIVATE`), unlinking a task, or removing a task participant immediately blocks future playback and signed stream URLs, while any audio bytes already downloaded/cached by a participant prior to revocation cannot be remotely recalled (explicitly disclosed in `ShareVoiceNoteModal`).

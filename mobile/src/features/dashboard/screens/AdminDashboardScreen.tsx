@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { BarChart3, Bell, BellRing, MessageSquare, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '../../../app/store';
@@ -10,6 +10,8 @@ import { UpcomingMeetingsCard } from '../../meetings/components/UpcomingMeetings
 import { useChatUnreadSummary } from '../../chat/hooks/useChatQueries';
 import { formatUnreadBadge } from '../../chat/utils/chatHelpers';
 import { PersonalProductivityCard } from '../../personal/components/PersonalProductivityCard';
+import { VoiceNotesQuickCard } from '../../voiceNotes/components/VoiceNotesQuickCard';
+import { recoverInterruptedDrafts } from '../../voiceNotes/engine/VoiceAudioEngine';
 import {
   useAdminActivity,
   useAdminDashboard,
@@ -17,6 +19,7 @@ import {
   useAdminMeetings,
   useAdminTasks,
   useNotifications,
+  useVoiceNotes,
 } from '../../../services/hooks';
 import { colors, radius, spacing, touchTarget } from '../../../theme';
 import { computeIsOverdue } from '../../../utils/taskLifecycle';
@@ -35,6 +38,17 @@ export const AdminDashboardScreen: React.FC = () => {
   const { data: activityData } = useAdminActivity(1);
   const { data: notifData } = useNotifications(1);
   const { data: chatUnreadData } = useChatUnreadSummary();
+  const { data: voiceNotesData } = useVoiceNotes({ page: 1, limit: 1 });
+  const [pendingVoiceDraftsCount, setPendingVoiceDraftsCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      recoverInterruptedDrafts(user?.id)
+        .then(list => setPendingVoiceDraftsCount(list.length))
+        .catch(() => setPendingVoiceDraftsCount(0));
+    }, [user?.id]),
+  );
+
   const chatUnreadBadge = formatUnreadBadge(chatUnreadData?.totalUnreadCount ?? 0);
 
   const metrics = useMemo(() => {
@@ -191,6 +205,14 @@ export const AdminDashboardScreen: React.FC = () => {
         onPressMeeting={meetingId =>
           navigation.navigate('MeetingDetails', { meetingId })
         }
+      />
+
+      {/* Voice Notes Quick Entry */}
+      <VoiceNotesQuickCard
+        savedCount={voiceNotesData?.meta?.total ?? 0}
+        pendingLocalCount={pendingVoiceDraftsCount}
+        onPressRecord={() => navigation.navigate('VoiceRecorder')}
+        onPressLibrary={() => navigation.navigate('VoiceNotesLibrary')}
       />
 
       {/* Operational Ledger */}

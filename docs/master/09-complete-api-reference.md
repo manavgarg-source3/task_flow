@@ -166,3 +166,35 @@ All `/admin/teams*` and `/admin/employees/:id/{teams,team-history,primary-team}`
 | `GET` | `/api/v1/employee/meetings` | `JWT+Pwd+EMP` | Returns organization meetings where caller is an invited `MeetingParticipant` |
 | `GET` | `/api/v1/meetings/calendar` | `JWT+Pwd` | Returns org-timezone localized `dayMarkers`, `selectedDateMeetings`, `todayDateKey`, and `meetings[]` for Month or Week (`mode`, `year`, `month`, `weekStart`, `selectedDate`, `status`); scoped to all org for Admin or invited-only for Employee |
 | `GET` | `/api/v1/meetings/:id` | `JWT+Pwd` | Returns meeting details & participants (`403` for uninvited Employee, `404` across organizations) |
+
+## 14. Voice Notes Foundation APIs (`backend/src/modules/voiceNotes/voiceNotes.routes.ts`)
+
+All routes enforce owner-only authorization (`note.ownerId === req.auth.userId`, returning `403` otherwise and `404` when soft-deleted). `GET /voice-notes/:id/stream` accepts either a short-lived HMAC signed `?token=` or `Authorization: Bearer ...`.
+
+| Method | Path | Auth | Purpose / Key Request & Response |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/voice-notes` | `JWT+Pwd` | Creates `PENDING_UPLOAD` metadata (`title`, `mimeType`, `durationMs`, `recordingStartedAt`, `clientRequestId?` idempotency, `markers?`) and returns signed upload descriptor (`uploadToken`, `uploadUrl`, `completeUrl`, `maxFileBytes`) |
+| `GET` | `/api/v1/voice-notes` | `JWT+Pwd` | Lists owner's voice notes with `search?` (title or marker label), `fromDate?`, `toDate?`, `uploadStatus?`, `page`, `limit` |
+| `GET` | `/api/v1/voice-notes/:id` | `JWT+Pwd` | Returns voice note details, `markers[]`, and Prompt 2 placeholder `linkedTaskId: null` |
+| `PATCH` | `/api/v1/voice-notes/:id` | `JWT+Pwd` | Renames owner's voice note (`title`) |
+| `POST` | `/api/v1/voice-notes/:id/upload/initiate` | `JWT+Pwd` | Re-issues fresh signed `uploadToken` for retrying unverified/failed uploads (`409` if already `UPLOADED`) |
+| `PUT` | `/api/v1/voice-notes/:id/upload` | `JWT+Pwd` + optional `x-voice-upload-token` | Streams raw audio binary (`express.raw`), validates MIME/magic-bytes (`ftyp`/`ADTS`/`RIFF`/etc.) and per-user storage quota, writes atomically to private `LocalPrivateVoiceStorageAdapter` |
+| `POST` | `/api/v1/voice-notes/:id/complete` | `JWT+Pwd` | Verifies stored private audio object, stores finalized `durationMs`/`recordingEndedAt`/`markers?`, transitions status to `UPLOADED` |
+| `GET` | `/api/v1/voice-notes/:id/playback-url` | `JWT+Pwd` | Issues short-lived HMAC-signed `/api/v1/voice-notes/:id/stream?token=...` playback URL (`VOICE_SIGNED_URL_TTL_SECONDS`) |
+| `GET` | `/api/v1/voice-notes/:id/stream` | Signed `?token=` or `JWT+Pwd` | Streams private audio file with `Accept-Ranges: bytes` & HTTP `206 Partial Content` seeking support (`Cache-Control: private, no-store`) |
+| `POST` | `/api/v1/voice-notes/:id/markers` | `JWT+Pwd` | Adds timestamp marker (`positionMs <= durationMs`, `label`) |
+| `PATCH` | `/api/v1/voice-notes/:id/markers/:markerId` | `JWT+Pwd` | Updates marker `label` and/or `positionMs` (bounded by duration) |
+| `DELETE` | `/api/v1/voice-notes/:id/markers/:markerId` | `JWT+Pwd` | Deletes marker from owner's voice note |
+| `DELETE` | `/api/v1/voice-notes/:id` | `JWT+Pwd` | Soft-deletes voice note (`DELETED`) and unlinks stored private audio file |
+
+## 15. Voice Notes Task Linking & Controlled Sharing APIs (Prompt 2)
+
+| Method | Path | Auth | Purpose / Key Request & Response |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/voice-notes/:id/linkable-tasks` | `JWT+Pwd` (Owner) | Lists authorized organization tasks (`search?`) with `alreadyLinked` flags for the Link-to-Task picker |
+| `GET` | `/api/v1/voice-notes/:id/tasks` | `JWT+Pwd` (Owner) | Returns active `links[]` and `auditEvents[]` for owner's Voice Note |
+| `POST` | `/api/v1/voice-notes/:id/tasks` | `JWT+Pwd` (Owner) | Links owner's Voice Note to an authorized task (`{ taskId, contextNote? }`, always defaults `PRIVATE`; `409` on duplicate active link) |
+| `PATCH` | `/api/v1/voice-notes/:id/tasks/:taskId` | `JWT+Pwd` (Owner) | Updates `contextNote` on active link and writes `CONTEXT_UPDATED` audit event |
+| `DELETE` | `/api/v1/voice-notes/:id/tasks/:taskId` | `JWT+Pwd` (Owner) | Soft-unlinks (`unlinkedAt = NOW()`, sets `REVOKED` if previously `SHARED`), preserves recording & audit history |
+| `PATCH` | `/api/v1/voice-notes/:id/tasks/:taskId/sharing` | `JWT+Pwd` (Owner) | Toggles `{ sharingStatus: 'PRIVATE' \| 'SHARED' }`; notifies authorized task participants (`VOICE_NOTE_SHARED`, no audio/URLs) on `SHARED`, immediately revokes future playback & stream tokens on `PRIVATE` |
+| `GET` | `/api/v1/tasks/:taskId/voice-notes` | `JWT+Pwd` (Task Auth) | Returns active `SHARED` recordings (and caller's own `PRIVATE` linked notes) for `taskId` after checking task authorization |

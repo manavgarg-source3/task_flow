@@ -31,6 +31,7 @@ import {
   useStartTaskMutation,
 } from '../../../services/hooks';
 import { SubmissionVersion, TaskActivityRecord } from '../../../types/domain';
+import { TaskVoiceNotesSection } from '../../voiceNotes/components/TaskVoiceNotesSection';
 
 export const EmployeeTaskDetailsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -319,6 +320,13 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
             </View>
           </View>
         ) : null}
+
+        <TaskVoiceNotesSection
+          taskId={taskId}
+          onOpenVoiceNote={voiceNoteId =>
+            navigation.navigate('VoiceNoteDetails', { voiceNoteId })
+          }
+        />
 
         <View style={styles.section}>
           <AppText variant="h2" style={styles.sectionTitle}>

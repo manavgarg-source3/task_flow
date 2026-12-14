@@ -94,6 +94,14 @@ const envSchema = z.object({
   SMTP_FALLBACK_USER: z.string().optional(),
   SMTP_FALLBACK_PASS: z.string().optional(),
   SMTP_FALLBACK_FROM: z.string().optional(),
+
+  // Voice Notes Private Audio Storage
+  VOICE_STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
+  VOICE_STORAGE_LOCAL_DIR: z.string().min(1).default('./storage/voice-notes'),
+  VOICE_MAX_FILE_BYTES: z.coerce.number().int().min(1024).max(104857600).default(52428800),
+  VOICE_USER_QUOTA_BYTES: z.coerce.number().int().min(1048576).default(524288000),
+  VOICE_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  VOICE_TOKEN_SECRET: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema> & {

@@ -97,6 +97,7 @@ enum NotificationType {
   MEETING_REMINDER
   MEETING_INVITATION_UPDATED
   MEETING_PARTICIPANT_REMOVED
+  VOICE_NOTE_SHARED
 }
 
 enum BuzzerStatus {
@@ -357,6 +358,10 @@ model User {
   meetingParticipations       MeetingParticipant[]     @relation("MeetingParticipantEmployee")
   addedMeetingParticipants    MeetingParticipant[]     @relation("MeetingParticipantAddedBy")
   meetingReminders            MeetingReminder[]        @relation("MeetingReminderRecipient")
+  voiceNotes                  VoiceNote[]              @relation("VoiceNoteOwner")
+  voiceNoteMarkers            VoiceNoteMarker[]        @relation("VoiceNoteMarkerOwner")
+  voiceNoteTaskLinks          VoiceNoteTaskLink[]      @relation("VoiceNoteTaskLinker")
+  voiceNoteAuditEvents        VoiceNoteAuditEvent[]    @relation("VoiceNoteAuditActor")
 
   @@index([role, isActive])
   @@index([organizationId, role, isActive])
@@ -406,6 +411,8 @@ model Task {
   notifications   Notification[]
   outboxEvents    NotificationOutbox[]
   conversation    Conversation?
+  voiceNoteLinks  VoiceNoteTaskLink[]
+  voiceNoteAudits VoiceNoteAuditEvent[]
 
   @@index([assigneeId, status])
   @@index([status, submissionDeadline])
@@ -1382,4 +1389,120 @@ model MeetingReminder {
   @@index([status, nextRetryAt])
   @@index([meetingId, status])
   @@index([recipientId, status])
+}
+
+// ============================================================================
+// Voice Notes Recording Engine, Audio Library & Playback (Prompt 1)
+// ============================================================================
+
+enum VoiceNoteUploadStatus {
+  PENDING_UPLOAD
+  UPLOADING
+  UPLOADED
+  FAILED
+  DELETED
+}
+
+model VoiceNote {
+  id                 String                @id @default(uuid()) @db.Uuid
+  organizationId     String                @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  ownerId            String                @db.Uuid
+  title              String                @db.VarChar(160)
+  storageKey         String                @unique @db.VarChar(255)
+  originalFilename   String?               @db.VarChar(255)
+  mimeType           String                @default("audio/mp4") @db.VarChar(80)
+  fileSizeBytes      Int?
+  checksumSha256     String?               @db.VarChar(64)
+  durationMs         Int                   @default(0)
+  recordingStartedAt DateTime              @db.Timestamptz(6)
+  recordingEndedAt   DateTime?             @db.Timestamptz(6)
+  uploadStatus       VoiceNoteUploadStatus @default(PENDING_UPLOAD)
+  uploadError        String?               @db.Text
+  clientRequestId    String?               @unique @db.VarChar(64)
+  deletedAt          DateTime?             @db.Timestamptz(6)
+  createdAt          DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime              @updatedAt @db.Timestamptz(6)
+
+  owner     User                  @relation("VoiceNoteOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  markers   VoiceNoteMarker[]
+  taskLinks VoiceNoteTaskLink[]
+  audits    VoiceNoteAuditEvent[]
+
+  @@index([ownerId, deletedAt, createdAt(sort: Desc)])
+  @@index([ownerId, uploadStatus])
+}
+
+model VoiceNoteMarker {
+  id          String   @id @default(uuid()) @db.Uuid
+  voiceNoteId String   @db.Uuid
+  ownerId     String   @db.Uuid
+  positionMs  Int
+  label       String   @db.VarChar(160)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  voiceNote VoiceNote @relation(fields: [voiceNoteId], references: [id], onDelete: Cascade)
+  owner     User      @relation("VoiceNoteMarkerOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([voiceNoteId, positionMs(sort: Asc)])
+  @@index([ownerId])
+}
+
+// ============================================================================
+// Voice Notes Task Linking, Controlled Sharing & Audit (Prompt 2)
+// ============================================================================
+
+enum VoiceNoteSharingStatus {
+  PRIVATE
+  SHARED
+  REVOKED
+}
+
+enum VoiceNoteAuditAction {
+  LINKED
+  UNLINKED
+  CONTEXT_UPDATED
+  SHARED
+  REVOKED
+}
+
+model VoiceNoteTaskLink {
+  id            String                 @id @default(uuid()) @db.Uuid
+  voiceNoteId   String                 @db.Uuid
+  taskId        String                 @db.Uuid
+  linkedById    String                 @db.Uuid
+  contextNote   String?                @db.VarChar(300)
+  sharingStatus VoiceNoteSharingStatus @default(PRIVATE)
+  linkedAt      DateTime               @default(now()) @db.Timestamptz(6)
+  sharedAt      DateTime?              @db.Timestamptz(6)
+  unlinkedAt    DateTime?              @db.Timestamptz(6)
+  createdAt     DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime               @updatedAt @db.Timestamptz(6)
+
+  voiceNote VoiceNote @relation(fields: [voiceNoteId], references: [id], onDelete: Cascade)
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  linkedBy  User      @relation("VoiceNoteTaskLinker", fields: [linkedById], references: [id], onDelete: Restrict)
+
+  @@index([voiceNoteId, unlinkedAt])
+  @@index([taskId, unlinkedAt, sharingStatus])
+  @@index([linkedById])
+}
+
+model VoiceNoteAuditEvent {
+  id             String                  @id @default(uuid()) @db.Uuid
+  voiceNoteId    String                  @db.Uuid
+  taskId         String?                 @db.Uuid
+  actorId        String                  @db.Uuid
+  action         VoiceNoteAuditAction
+  previousStatus VoiceNoteSharingStatus?
+  nextStatus     VoiceNoteSharingStatus?
+  metadata       Json?                   @db.JsonB
+  createdAt      DateTime                @default(now()) @db.Timestamptz(6)
+
+  voiceNote VoiceNote @relation(fields: [voiceNoteId], references: [id], onDelete: Cascade)
+  task      Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  actor     User      @relation("VoiceNoteAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([voiceNoteId, createdAt(sort: Desc)])
+  @@index([taskId, createdAt(sort: Desc)])
 }

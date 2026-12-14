@@ -135,4 +135,17 @@ export const queryKeys = {
     ['meetings', 'calendar', params ?? {}] as const,
   meetingDetail: (meetingId: string) =>
     ['meetings', 'detail', meetingId] as const,
+
+  // Voice Notes (Prompt 1 & 2)
+  voiceNotesRoot: ['voiceNotes'] as const,
+  voiceNotes: (params?: Record<string, unknown>) =>
+    ['voiceNotes', 'list', params ?? {}] as const,
+  voiceNoteDetail: (voiceNoteId: string) =>
+    ['voiceNotes', 'detail', voiceNoteId] as const,
+  voiceNoteLinkableTasks: (voiceNoteId: string, search?: string) =>
+    ['voiceNotes', 'linkable-tasks', voiceNoteId, search ?? ''] as const,
+  voiceNoteTaskLinks: (voiceNoteId: string) =>
+    ['voiceNotes', 'task-links', voiceNoteId] as const,
+  taskVoiceNotes: (taskId: string) =>
+    ['voiceNotes', 'by-task', taskId] as const,
 };

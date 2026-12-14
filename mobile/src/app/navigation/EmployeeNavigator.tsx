@@ -36,6 +36,9 @@ import { SubmissionHistoryScreen } from '../../features/tasks/screens/Submission
 import { WorkSubmissionScreen } from '../../features/tasks/screens/WorkSubmissionScreen';
 import { MeetingCalendarScreen } from '../../features/meetings/screens/MeetingCalendarScreen';
 import { MeetingDetailsScreen } from '../../features/meetings/screens/MeetingDetailsScreen';
+import { VoiceNotesLibraryScreen } from '../../features/voiceNotes/screens/VoiceNotesLibraryScreen';
+import { VoiceRecorderScreen } from '../../features/voiceNotes/screens/VoiceRecorderScreen';
+import { VoiceNoteDetailsScreen } from '../../features/voiceNotes/screens/VoiceNoteDetailsScreen';
 import { EmployeeStackParamList, EmployeeTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<EmployeeTabParamList>();
@@ -152,6 +155,15 @@ export const EmployeeNavigator: React.FC = () => {
       <Stack.Screen name="TaskDiscussion" component={TaskDiscussionScreen} />
       <Stack.Screen name="ChatSearch" component={ChatSearchScreen} />
       <Stack.Screen name="ChatPlaceholder" component={ChatPlaceholderScreen} />
+      <Stack.Screen
+        name="VoiceNotesLibrary"
+        component={VoiceNotesLibraryScreen}
+      />
+      <Stack.Screen name="VoiceRecorder" component={VoiceRecorderScreen} />
+      <Stack.Screen
+        name="VoiceNoteDetails"
+        component={VoiceNoteDetailsScreen}
+      />
     </Stack.Navigator>
   );
 };

@@ -1,4 +1,4 @@
-﻿# Dependencies and generated output
+# Dependencies and generated output
 **/node_modules/
 **/dist/
 **/build/
@@ -19,6 +19,7 @@
 *.log
 a.out
 .DS_Store
+**/storage/
 
 # Android signing material (keep the standard debug key)
 *.keystore

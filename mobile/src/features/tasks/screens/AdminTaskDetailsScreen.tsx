@@ -40,6 +40,7 @@ import {
   useReassignTaskMutation,
 } from '../../../services/hooks';
 import { SubmissionVersion, TaskActivityRecord } from '../../../types/domain';
+import { TaskVoiceNotesSection } from '../../voiceNotes/components/TaskVoiceNotesSection';
 
 export const AdminTaskDetailsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -340,6 +341,14 @@ export const AdminTaskDetailsScreen: React.FC = () => {
             </View>
           )}
         </View>
+
+        {/* Voice Notes */}
+        <TaskVoiceNotesSection
+          taskId={taskId}
+          onOpenVoiceNote={voiceNoteId =>
+            navigation.navigate('VoiceNoteDetails', { voiceNoteId })
+          }
+        />
 
         {/* Activity History */}
         <View style={styles.section}>

@@ -167,3 +167,13 @@ flowchart TD
 | `TeamDetailsScreen` | `mobile/src/features/teams/screens/TeamDetailsScreen.tsx` | `AdminStackParamList.TeamDetails` | Admin | `TeamListScreen`, `EmployeeDetailsScreen`, `TEAM_*` push |
 | `TeamHistoryScreen` | `mobile/src/features/teams/screens/TeamHistoryScreen.tsx` | `AdminStackParamList.TeamHistory` | Admin | `TeamDetailsScreen`, `EmployeeDetailsScreen` |
 | `EmployeeTeamsScreen` | `mobile/src/features/teams/screens/EmployeeTeamsScreen.tsx` | `EmployeeStackParamList.MyTeams` | Employee | `ProfileScreen` ("My Teams"), `TEAM_*` push |
+
+### Voice Notes Screens & Modals (Prompt 1 & 2 — Zero Top-Level Tabs Added)
+
+| Screen / Component | File Path | Navigator Stack / Parent | Role | Entry Point |
+| :--- | :--- | :--- | :--- | :--- |
+| `VoiceNotesLibraryScreen` | `mobile/src/features/voiceNotes/screens/VoiceNotesLibraryScreen.tsx` | `AdminStackParamList.VoiceNotesLibrary`, `EmployeeStackParamList.VoiceNotesLibrary` | Both (owner-private) | Dashboard `VoiceNotesQuickCard` ("My Voice Notes"); supports `All\|Not Linked\|Linked\|Private\|Shared` filters and direct task navigation |
+| `VoiceRecorderScreen` | `mobile/src/features/voiceNotes/screens/VoiceRecorderScreen.tsx` | `AdminStackParamList.VoiceRecorder`, `EmployeeStackParamList.VoiceRecorder` | Both (owner-private) | Dashboard `VoiceNotesQuickCard` ("Record Discussion"), Library (`Record`), or local draft recovery card (`{ localDraftId? }`) |
+| `VoiceNoteDetailsScreen` | `mobile/src/features/voiceNotes/screens/VoiceNoteDetailsScreen.tsx` | `AdminStackParamList.VoiceNoteDetails`, `EmployeeStackParamList.VoiceNoteDetails` | Owner or authorized shared task participant | `VoiceNotesLibraryScreen` row tap, `TaskVoiceNotesSection`, or post-upload navigation |
+| `LinkTaskModal` & `ShareVoiceNoteModal` | `mobile/src/features/voiceNotes/components/{LinkTaskModal,ShareVoiceNoteModal}.tsx` | Modals inside `VoiceNoteDetailsScreen` | Owner only | "Link to Task" & "Change Privacy" actions in `VoiceNoteDetailsScreen` |
+| `TaskVoiceNotesSection` | `mobile/src/features/voiceNotes/components/TaskVoiceNotesSection.tsx` | Embedded inside `AdminTaskDetailsScreen` & `EmployeeTaskDetailsScreen` | Authorized task participants + Admin | Task Details ("Voice Notes" section) |

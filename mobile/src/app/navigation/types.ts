@@ -66,6 +66,9 @@ export type AdminStackParamList = {
     conversationTitle?: string;
   } | undefined;
   ChatPlaceholder: import('../../features/chat/screens/ChatPlaceholderScreen').ChatPlaceholderRouteParams;
+  VoiceNotesLibrary: undefined;
+  VoiceRecorder: { localDraftId?: string } | undefined;
+  VoiceNoteDetails: { voiceNoteId: string };
   Settings: undefined;
   ChangePassword: undefined;
 };
@@ -117,6 +120,9 @@ export type EmployeeStackParamList = {
     conversationTitle?: string;
   } | undefined;
   ChatPlaceholder: import('../../features/chat/screens/ChatPlaceholderScreen').ChatPlaceholderRouteParams;
+  VoiceNotesLibrary: undefined;
+  VoiceRecorder: { localDraftId?: string } | undefined;
+  VoiceNoteDetails: { voiceNoteId: string };
   Settings: undefined;
   ChangePassword: undefined;
 };
