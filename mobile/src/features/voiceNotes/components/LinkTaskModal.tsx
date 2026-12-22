@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import {
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle2, Link2, X } from 'lucide-react-native';
 import {
   AppButton,
@@ -40,6 +43,7 @@ export const LinkTaskModal: React.FC<LinkTaskModalProps> = ({
   onClose,
   onConfirmLink,
 }) => {
+  const insets = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [selectedTask, setSelectedTask] =
     useState<VoiceNoteLinkableTask | null>(null);
@@ -77,8 +81,15 @@ export const LinkTaskModal: React.FC<LinkTaskModalProps> = ({
       transparent
       animationType="slide"
       onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
-        <View style={[styles.sheet, shadows.sheet]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.backdrop}>
+        <View
+          style={[
+            styles.sheet,
+            shadows.sheet,
+            { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+          ]}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <Link2 size={18} color={colors.accentPrimary} strokeWidth={1.75} />
@@ -209,7 +220,7 @@ export const LinkTaskModal: React.FC<LinkTaskModalProps> = ({
             />
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AlertCircle } from 'lucide-react-native';
 import { colors, radius, shadows, spacing } from '../../theme';
 import { AppButton } from './AppButton';
@@ -39,9 +39,11 @@ export const ErrorPopupModal: React.FC<ErrorPopupModalProps> = ({
               {title}
             </AppText>
           </View>
-          <AppText variant="body" color="textSecondary" style={styles.message}>
-            {message}
-          </AppText>
+          <ScrollView style={styles.messageScroll} bounces={false}>
+            <AppText variant="body" color="textSecondary" style={styles.message}>
+              {message}
+            </AppText>
+          </ScrollView>
           <AppButton label={buttonLabel} onPress={onClose} />
         </Pressable>
       </Pressable>
@@ -54,9 +56,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.backdrop,
     justifyContent: 'center',
+    alignItems: 'center',
     padding: spacing.lg,
   },
   dialog: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '80%',
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -72,8 +78,8 @@ const styles = StyleSheet.create({
   iconCircle: {
     width: 36,
     height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F6E5E2',
+    borderRadius: radius.full,
+    backgroundColor: colors.statusRejectedBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -81,8 +87,11 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.textPrimary,
   },
-  message: {
+  messageScroll: {
+    maxHeight: 240,
     marginBottom: spacing.lg,
-    lineHeight: 21,
+  },
+  message: {
+    color: colors.textSecondary,
   },
 });

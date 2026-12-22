@@ -489,9 +489,12 @@ export function connectAvailabilitySocket(client: QueryClient = queryClient): So
   };
 
   socket.on('meeting:created', handleMeetingRealtimeUpdate);
+  socket.on('meeting:published', handleMeetingRealtimeUpdate);
   socket.on('meeting:updated', handleMeetingRealtimeUpdate);
   socket.on('meeting:cancelled', handleMeetingRealtimeUpdate);
   socket.on('meeting:completed', handleMeetingRealtimeUpdate);
+  socket.on('meeting:submissions_closed', handleMeetingRealtimeUpdate);
+  socket.on('meeting:submissions_reopened', handleMeetingRealtimeUpdate);
 
   socket.on('auth:session_revoked', (data?: { reason?: string }) => {
     disconnectAvailabilitySocket();

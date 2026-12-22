@@ -70,3 +70,23 @@ export const chatSearchRateLimiter = rateLimit({
     );
   },
 });
+
+export const meetingMutationRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) =>
+    req.auth?.userId ?? ipKeyGenerator(req.ip ?? '0.0.0.0'),
+  skip: () =>
+    process.env.NODE_ENV !== 'production' &&
+    process.env.ENABLE_TEST_RATE_LIMIT !== 'true',
+  handler: (_req: Request, res: Response) => {
+    sendError(
+      res,
+      429,
+      'RATE_LIMITED',
+      'Too many meeting requests. Please wait a moment before trying again.',
+    );
+  },
+});

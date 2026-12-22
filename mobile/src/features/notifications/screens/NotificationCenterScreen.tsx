@@ -12,7 +12,8 @@ import {
 } from '../../../services/hooks';
 import { syncAppBadgeCount } from '../../../services/nativeNotifications';
 import { NotificationRecord } from '../../../types/domain';
-import { colors, radius, spacing, touchTarget } from '../../../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, fontFamilies, radius, spacing, touchTarget } from '../../../theme';
 
 export interface NotificationCenterScreenProps {
   showBack?: boolean;
@@ -36,6 +37,16 @@ function getCategoryMeta(type: string): {
       return { label: 'Meeting Updated', isMeeting: true, isDanger: false };
     case 'MEETING_PARTICIPANT_REMOVED':
       return { label: 'Removed', isMeeting: true, isDanger: true };
+    case 'MEETING_SUBMISSION_OPENED':
+      return { label: 'Submissions Open', isMeeting: true, isDanger: false };
+    case 'MEETING_SUBMISSION_REMINDER':
+      return { label: 'Agenda Reminder', isMeeting: true, isDanger: false };
+    case 'MEETING_SUBMISSION_CLOSED':
+      return { label: 'Submissions Closed', isMeeting: true, isDanger: false };
+    case 'MEETING_SUBMISSION_REOPENED':
+      return { label: 'Window Reopened', isMeeting: true, isDanger: false };
+    case 'MEETING_REPORT_READY':
+      return { label: 'Report Ready', isMeeting: true, isDanger: false };
     case 'BUZZER_CALL':
       return { label: 'Office Buzzer', isMeeting: false, isDanger: true };
     case 'TEAM_MEMBER_ADDED':
@@ -56,6 +67,7 @@ function getCategoryMeta(type: string): {
 export const NotificationCenterScreen: React.FC<NotificationCenterScreenProps> = ({
   showBack = false,
 }) => {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const user = useAppSelector(state => state.auth.user);
   const { data } = useNotifications(1);
@@ -138,7 +150,11 @@ export const NotificationCenterScreen: React.FC<NotificationCenterScreenProps> =
         }
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, spacing.md) + spacing.lg },
+        ]}>
         {grouped.length === 0 ? (
           <EmptyState
             title="All caught up"
@@ -264,7 +280,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.xs,
   },
-  markAllText: { marginLeft: 4 },
+  markAllText: { marginLeft: spacing.xxs },
   section: { marginTop: spacing.lg },
   sectionLabel: { marginBottom: spacing.xs },
   list: {
@@ -315,11 +331,11 @@ const styles = StyleSheet.create({
   },
   categoryPillMeeting: {
     backgroundColor: colors.accentSoft,
-    borderColor: '#DEC4B5',
+    borderColor: colors.statusInProgressBorder,
   },
   categoryPillDanger: {
-    backgroundColor: '#F6E5E2',
-    borderColor: '#E4BCB6',
+    backgroundColor: colors.statusRejectedBg,
+    borderColor: colors.statusRejectedBorder,
   },
   categoryPillDefault: {
     backgroundColor: colors.bgSecondary,
@@ -327,15 +343,15 @@ const styles = StyleSheet.create({
   },
   categoryTextMeeting: {
     color: colors.accentPrimary,
-    fontWeight: '600',
+    fontFamily: fontFamilies.semiBold,
   },
   categoryTextDanger: {
     color: colors.error,
-    fontWeight: '600',
+    fontFamily: fontFamilies.semiBold,
   },
   categoryTextDefault: {
     color: colors.textSecondary,
-    fontWeight: '500',
+    fontFamily: fontFamilies.medium,
   },
   titleRow: {
     flexDirection: 'row',
@@ -347,7 +363,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   itemTitleUnread: {
-    fontWeight: '700',
+    fontFamily: fontFamilies.bold,
   },
   itemTime: {
     flexShrink: 0,

@@ -63,11 +63,18 @@ export function normalizeApiError(error: unknown): ApiClientError {
 
     let message: string;
     if (status >= 500 || code === 'INTERNAL_ERROR') {
-      message = 'Something went wrong on our end. Please try again.';
+      message = 'The service is temporarily unavailable. Please try again shortly.';
     } else if (status === 429 || code === 'RATE_LIMITED') {
       message = 'Too many requests. Please wait a moment and try again.';
     } else if (status === 404) {
-      message = 'The requested item was not found.';
+      const serverMsg = payload?.error?.message ?? payload?.message;
+      message =
+        typeof serverMsg === 'string' &&
+        serverMsg.trim().length > 0 &&
+        serverMsg.length <= 160 &&
+        !/prisma|sql|exception|stack|syntax|cannot get|not found/i.test(serverMsg)
+          ? serverMsg
+          : "This section isn't available right now.";
     } else {
       const serverMsg = payload?.error?.message ?? payload?.message;
       message =

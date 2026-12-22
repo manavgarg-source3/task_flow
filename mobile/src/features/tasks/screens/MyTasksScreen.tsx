@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useAppSelector } from '../../../app/store';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppHeader,
   EmptyState,
+  ErrorState,
   FilterChips,
+  LoadingState,
   SearchInput,
   TaskCard,
 } from '../../../components';
@@ -16,10 +19,13 @@ import { computeIsOverdue, toTaskSummary } from '../../../utils/taskLifecycle';
 type EmployeeFilter = 'TODAY' | 'UPCOMING' | 'PREVIOUS' | 'OVERDUE' | 'ALL';
 
 export const MyTasksScreen: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const {
     data: taskData,
+    isLoading,
+    isError,
     isRefetching,
     refetch,
   } = useEmployeeTasks({ limit: 100 });
@@ -113,39 +119,54 @@ export const MyTasksScreen: React.FC = () => {
         </View>
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={item => item.id}
-        refreshing={isRefetching}
-        onRefresh={() => {
-          refetch().catch(() => {});
-        }}
-        contentContainerStyle={styles.listContent}
-        ItemSeparatorComponent={ListSeparator}
-        renderItem={({ item }) => (
-          <TaskCard
-            task={item}
-            showAssignee={false}
-            onPress={taskId =>
-              navigation.navigate('EmployeeTaskDetails', { taskId })
-            }
-          />
-        )}
-        ListEmptyComponent={
-          <EmptyState
-            title={
-              filter === 'OVERDUE'
-                ? 'No overdue tasks'
-                : 'No tasks in this view'
-            }
-            description={
-              filter === 'OVERDUE'
-                ? 'You are on track across all active deadlines.'
-                : 'Try switching filters or clearing your search.'
-            }
-          />
-        }
-      />
+      {isLoading ? (
+        <LoadingState rows={4} style={styles.stateWrap} />
+      ) : isError ? (
+        <ErrorState
+          title="Could not load tasks"
+          message="Please check your connection and try again."
+          onRetry={() => {
+            refetch().catch(() => {});
+          }}
+        />
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={item => item.id}
+          refreshing={isRefetching}
+          onRefresh={() => {
+            refetch().catch(() => {});
+          }}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(insets.bottom, spacing.md) + spacing.lg },
+          ]}
+          ItemSeparatorComponent={ListSeparator}
+          renderItem={({ item }) => (
+            <TaskCard
+              task={item}
+              showAssignee={false}
+              onPress={taskId =>
+                navigation.navigate('EmployeeTaskDetails', { taskId })
+              }
+            />
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              title={
+                filter === 'OVERDUE'
+                  ? 'No overdue tasks'
+                  : 'No tasks in this view'
+              }
+              description={
+                filter === 'OVERDUE'
+                  ? 'You are on track across all active deadlines.'
+                  : 'Try switching filters or clearing your search.'
+              }
+            />
+          }
+        />
+      )}
     </View>
   );
 };
@@ -160,10 +181,10 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   chipsWrap: { marginTop: spacing.xs },
+  stateWrap: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.xs,
-    paddingBottom: spacing.xxl,
   },
   separator: { height: spacing.sm },
 });

@@ -94,6 +94,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xxs,
   },
   label: {
-    marginTop: 3,
+    marginTop: spacing.xxs,
   },
 });

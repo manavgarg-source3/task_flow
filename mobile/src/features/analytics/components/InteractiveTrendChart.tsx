@@ -354,6 +354,7 @@ const styles = StyleSheet.create({
   modeBtnActive: { backgroundColor: colors.surface },
   granRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.xs,
     marginBottom: spacing.sm,
   },

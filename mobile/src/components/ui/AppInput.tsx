@@ -6,7 +6,14 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { colors, radius, spacing, touchTarget, typography } from '../../theme';
+import {
+  colors,
+  fontFamilies,
+  radius,
+  spacing,
+  touchTarget,
+  typography,
+} from '../../theme';
 import { AppText } from './AppText';
 
 export interface AppInputProps extends TextInputProps {
@@ -86,7 +93,7 @@ const styles = StyleSheet.create({
   },
   label: {
     marginBottom: spacing.xs,
-    fontWeight: '500',
+    fontFamily: fontFamilies.medium,
   },
   inputWrapper: {
     minHeight: touchTarget.inputHeight,

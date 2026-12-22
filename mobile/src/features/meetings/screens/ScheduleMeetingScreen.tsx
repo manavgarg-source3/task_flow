@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   View,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -14,21 +15,23 @@ import DateTimePicker, {
 } from '@react-native-community/datetimepicker';
 import {
   AlertTriangle,
+  Building2,
   Calendar,
   Check,
   Clock,
-  Link2,
-  MapPin,
+  MessageSquarePlus,
   Users,
   X,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppButton,
+  AppCard,
   AppHeader,
   AppInput,
   AppText,
   Avatar,
+  ConfirmModal,
   ErrorPopupModal,
   LoadingState,
   SearchInput,
@@ -38,8 +41,10 @@ import {
   useAdminEmployees,
   useAdminTeams,
   useCheckMeetingConflictsMutation,
+  useCreateDraftMeetingMutation,
   useCreateMeetingMutation,
   useMeetingDetail,
+  usePublishMeetingMutation,
   useUpdateMeetingMutation,
 } from '../../../services/hooks';
 import { MeetingConflictCheckResult } from '../../../types/domain';
@@ -47,6 +52,7 @@ import { colors, radius, shadows, spacing, touchTarget } from '../../../theme';
 import { validateExternalUrl } from '../../../utils/urlValidator';
 import {
   formatMeetingDate,
+  formatMeetingDateTime,
   formatMeetingTime,
   formatMeetingTimeRange,
   toIstIso,
@@ -64,26 +70,51 @@ function buildInitialDateTime(
   hour: number,
   minute: number,
 ): Date {
-  const startOfToday = getStartOfToday();
+  const istNow = toIstPickerDate(new Date().toISOString());
+  const startOfToday = new Date(
+    istNow.getFullYear(),
+    istNow.getMonth(),
+    istNow.getDate(),
+    0,
+    0,
+    0,
+    0,
+  );
   if (initialDateKey && /^\d{4}-\d{2}-\d{2}$/.test(initialDateKey)) {
     const [y, m, d] = initialDateKey.split('-').map(Number);
     const candidate = new Date(y, m - 1, d, hour, minute, 0, 0);
     if (candidate.getTime() >= startOfToday.getTime()) {
-      if (candidate.getTime() < Date.now()) {
-        const bumped = new Date(Date.now() + 60 * 60 * 1000);
+      if (candidate.getTime() < istNow.getTime()) {
+        const bumped = new Date(istNow.getTime() + 2 * 60 * 60 * 1000);
         bumped.setMinutes(0, 0, 0);
         return bumped;
       }
       return candidate;
     }
   }
-  const d = new Date();
-  d.setHours(hour, minute, 0, 0);
-  if (d.getTime() < Date.now()) {
+  const d = new Date(
+    istNow.getFullYear(),
+    istNow.getMonth(),
+    istNow.getDate(),
+    hour,
+    minute,
+    0,
+    0,
+  );
+  if (d.getTime() < istNow.getTime()) {
     d.setDate(d.getDate() + 1);
   }
   return d;
 }
+
+type PickerTarget =
+  | 'date'
+  | 'start'
+  | 'end'
+  | 'subOpenDate'
+  | 'subOpenTime'
+  | 'subCloseDate'
+  | 'subCloseTime';
 
 export const ScheduleMeetingScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -102,7 +133,11 @@ export const ScheduleMeetingScreen: React.FC = () => {
 
   const checkConflictsMutation = useCheckMeetingConflictsMutation();
   const createMutation = useCreateMeetingMutation();
+  const createDraftMutation = useCreateDraftMeetingMutation();
   const updateMutation = useUpdateMeetingMutation(editMeetingId ?? '');
+  const publishMutation = usePublishMeetingMutation(editMeetingId ?? '');
+
+  const isDraftEdit = isEdit && detailData?.meeting?.status === 'DRAFT';
 
   const [hydrated, setHydrated] = useState(false);
   const [clientRequestId] = useState(
@@ -110,6 +145,8 @@ export const ScheduleMeetingScreen: React.FC = () => {
   );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [objective, setObjective] = useState('');
+  const [departmentId, setDepartmentId] = useState<string | null>(null);
   const [dateObj, setDateObj] = useState<Date>(() =>
     buildInitialDateTime(initialDateKey, 10, 0),
   );
@@ -119,20 +156,40 @@ export const ScheduleMeetingScreen: React.FC = () => {
   const [endTimeObj, setEndTimeObj] = useState<Date>(() =>
     buildInitialDateTime(initialDateKey, 11, 0),
   );
+
+  // Section D: Agenda Submission Settings
+  const [openForDiscussion, setOpenForDiscussion] = useState(false);
+  const [subOpenDateObj, setSubOpenDateObj] = useState<Date>(() =>
+    toIstPickerDate(new Date().toISOString()),
+  );
+  const [subOpenTimeObj, setSubOpenTimeObj] = useState<Date>(() =>
+    toIstPickerDate(new Date().toISOString()),
+  );
+  const [subCloseDateObj, setSubCloseDateObj] = useState<Date>(() => {
+    const start = buildInitialDateTime(initialDateKey, 10, 0);
+    return new Date(start.getTime() - 60 * 60 * 1000);
+  });
+  const [subCloseTimeObj, setSubCloseTimeObj] = useState<Date>(() => {
+    const start = buildInitialDateTime(initialDateKey, 10, 0);
+    return new Date(start.getTime() - 60 * 60 * 1000);
+  });
+
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([]);
   const [location, setLocation] = useState('');
   const [externalUrl, setExternalUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const [pickerState, setPickerState] = useState<{
-    mode: 'date' | 'start' | 'end' | null;
+    mode: PickerTarget | null;
   }>({ mode: null });
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [deptModalOpen, setDeptModalOpen] = useState(false);
   const [empSearch, setEmpSearch] = useState('');
   const [teamLoadingId, setTeamLoadingId] = useState<string | null>(null);
   const [conflictModalResult, setConflictModalResult] =
     useState<MeetingConflictCheckResult | null>(null);
+  const [publishConfirmVisible, setPublishConfirmVisible] = useState(false);
 
   useEffect(() => {
     if (!isEdit || hydrated || !detailData?.meeting) return;
@@ -141,17 +198,39 @@ export const ScheduleMeetingScreen: React.FC = () => {
     const e = toIstPickerDate(m.endAt);
     setTitle(m.title);
     setDescription(m.description ?? '');
+    setObjective(m.objective ?? '');
+    setDepartmentId(m.departmentId ?? null);
     setDateObj(s);
     setStartTimeObj(s);
     setEndTimeObj(e);
     setSelectedEmployeeIds(m.participants.map(p => p.employeeId));
     setLocation(m.location ?? '');
     setExternalUrl(m.externalUrl ?? '');
+    if (m.submissionClosesAt) {
+      setOpenForDiscussion(true);
+      const opens = m.submissionOpensAt
+        ? toIstPickerDate(m.submissionOpensAt)
+        : new Date();
+      const closes = toIstPickerDate(m.submissionClosesAt);
+      setSubOpenDateObj(opens);
+      setSubOpenTimeObj(opens);
+      setSubCloseDateObj(closes);
+      setSubCloseTimeObj(closes);
+    }
     setHydrated(true);
   }, [isEdit, hydrated, detailData]);
 
   const employees = useMemo(() => empData?.employees ?? [], [empData]);
   const teams = useMemo(() => teamsData?.teams ?? [], [teamsData]);
+
+  const selectedDepartmentName = useMemo(() => {
+    if (!departmentId) return null;
+    return (
+      teams.find(t => t.id === departmentId)?.name ??
+      detailData?.meeting?.department?.name ??
+      'Selected Department'
+    );
+  }, [departmentId, teams, detailData?.meeting?.department?.name]);
 
   const filteredEmployees = useMemo(() => {
     if (!empSearch.trim()) return employees;
@@ -185,7 +264,7 @@ export const ScheduleMeetingScreen: React.FC = () => {
           map.set(p.employeeId, {
             id: p.employee.id,
             fullName: p.employee.fullName,
-            email: p.employee.email,
+            email: p.employee.email ?? '',
             jobTitle: p.employee.jobTitle ?? null,
           });
         }
@@ -223,6 +302,52 @@ export const ScheduleMeetingScreen: React.FC = () => {
     return { start, end };
   }, [dateObj, startTimeObj, endTimeObj]);
 
+  const combinedSubmissionWindow = useMemo(() => {
+    if (!openForDiscussion) return null;
+    const opens = new Date(
+      subOpenDateObj.getFullYear(),
+      subOpenDateObj.getMonth(),
+      subOpenDateObj.getDate(),
+      subOpenTimeObj.getHours(),
+      subOpenTimeObj.getMinutes(),
+      0,
+      0,
+    );
+    const closes = new Date(
+      subCloseDateObj.getFullYear(),
+      subCloseDateObj.getMonth(),
+      subCloseDateObj.getDate(),
+      subCloseTimeObj.getHours(),
+      subCloseTimeObj.getMinutes(),
+      0,
+      0,
+    );
+    return { opens, closes };
+  }, [
+    openForDiscussion,
+    subOpenDateObj,
+    subOpenTimeObj,
+    subCloseDateObj,
+    subCloseTimeObj,
+  ]);
+
+  const handleToggleDiscussion = (enabled: boolean) => {
+    setOpenForDiscussion(enabled);
+    if (enabled) {
+      const istNow = toIstPickerDate(new Date().toISOString());
+      const defaultClose = new Date(
+        Math.max(
+          istNow.getTime() + 30 * 60_000,
+          combinedStartEnd.start.getTime() - 60 * 60_000,
+        ),
+      );
+      setSubOpenDateObj(istNow);
+      setSubOpenTimeObj(istNow);
+      setSubCloseDateObj(defaultClose);
+      setSubCloseTimeObj(defaultClose);
+    }
+  };
+
   const toggleEmployee = (employeeId: string) => {
     setError(null);
     setSelectedEmployeeIds(prev =>
@@ -259,33 +384,34 @@ export const ScheduleMeetingScreen: React.FC = () => {
   };
 
   const onPickerChange = (event: DateTimePickerEvent, selected?: Date) => {
+    const currentMode = pickerState.mode;
     if (Platform.OS === 'android') {
-      const currentMode = pickerState.mode;
       setPickerState({ mode: null });
       if (event.type !== 'set' || !selected) return;
-      if (currentMode === 'date') setDateObj(selected);
-      if (currentMode === 'start') setStartTimeObj(selected);
-      if (currentMode === 'end') setEndTimeObj(selected);
+    } else if (!selected) {
       return;
     }
 
-    if (!selected) return;
-    if (pickerState.mode === 'date') setDateObj(selected);
-    if (pickerState.mode === 'start') setStartTimeObj(selected);
-    if (pickerState.mode === 'end') setEndTimeObj(selected);
+    if (currentMode === 'date') setDateObj(selected);
+    if (currentMode === 'start') setStartTimeObj(selected);
+    if (currentMode === 'end') setEndTimeObj(selected);
+    if (currentMode === 'subOpenDate') setSubOpenDateObj(selected);
+    if (currentMode === 'subOpenTime') setSubOpenTimeObj(selected);
+    if (currentMode === 'subCloseDate') setSubCloseDateObj(selected);
+    if (currentMode === 'subCloseTime') setSubCloseTimeObj(selected);
   };
 
-  const validateBeforeSave = (): string | null => {
+  const validateBeforeSave = (asDraft: boolean): string | null => {
     if (title.trim().length < 2) {
       return 'Meeting title must be at least 2 characters.';
     }
-    if (combinedStartEnd.start.getTime() < Date.now()) {
+    if (!asDraft && combinedStartEnd.start.getTime() < Date.now()) {
       return 'Meeting date and start time cannot be in the past.';
     }
     if (combinedStartEnd.end.getTime() <= combinedStartEnd.start.getTime()) {
       return 'End time must be strictly after start time.';
     }
-    if (selectedEmployeeIds.length === 0) {
+    if (!asDraft && selectedEmployeeIds.length === 0) {
       return 'Select at least one employee participant.';
     }
     if (externalUrl.trim().length > 0) {
@@ -296,24 +422,77 @@ export const ScheduleMeetingScreen: React.FC = () => {
         return urlCheck.error ?? 'External meeting URL must be a valid HTTPS link.';
       }
     }
+    if (openForDiscussion && combinedSubmissionWindow) {
+      if (
+        combinedSubmissionWindow.closes.getTime() <=
+        combinedSubmissionWindow.opens.getTime()
+      ) {
+        return 'Submission closing time must be after opening time.';
+      }
+      if (
+        combinedSubmissionWindow.closes.getTime() >
+        combinedStartEnd.start.getTime()
+      ) {
+        return 'Submission closing deadline cannot be after the meeting start time.';
+      }
+      if (!asDraft && combinedSubmissionWindow.closes.getTime() <= Date.now()) {
+        return 'Submission closing deadline must be in the future.';
+      }
+    }
     return null;
   };
 
-  const performSave = async () => {
-    const payload = {
-      title: title.trim(),
-      description: description.trim() ? description.trim() : null,
-      startAt: toIstIso(combinedStartEnd.start),
-      endAt: toIstIso(combinedStartEnd.end),
-      location: location.trim() ? location.trim() : null,
-      externalUrl: externalUrl.trim() ? externalUrl.trim() : null,
-      participantIds: selectedEmployeeIds,
-    };
+  const buildPayload = () => ({
+    title: title.trim(),
+    description: description.trim() ? description.trim() : null,
+    objective: objective.trim() ? objective.trim() : null,
+    departmentId,
+    startAt: toIstIso(combinedStartEnd.start),
+    endAt: toIstIso(combinedStartEnd.end),
+    submissionOpensAt:
+      openForDiscussion && combinedSubmissionWindow
+        ? toIstIso(combinedSubmissionWindow.opens)
+        : null,
+    submissionClosesAt:
+      openForDiscussion && combinedSubmissionWindow
+        ? toIstIso(combinedSubmissionWindow.closes)
+        : null,
+    location: location.trim() ? location.trim() : null,
+    externalUrl: externalUrl.trim() ? externalUrl.trim() : null,
+    participantIds: selectedEmployeeIds,
+  });
+
+  const handleSaveAsDraft = async () => {
+    setError(null);
+    const validationErr = validateBeforeSave(true);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
 
     try {
+      const payload = buildPayload();
+      if (isDraftEdit && editMeetingId) {
+        await updateMutation.mutateAsync(payload);
+      } else {
+        await createDraftMutation.mutateAsync({ ...payload, clientRequestId });
+      }
+      navigation.goBack();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save draft.');
+    }
+  };
+
+  const performSave = async (shouldPublishDraft = false) => {
+    const payload = buildPayload();
+    try {
       setConflictModalResult(null);
+      setPublishConfirmVisible(false);
       if (isEdit && editMeetingId) {
         await updateMutation.mutateAsync(payload);
+        if (shouldPublishDraft || isDraftEdit) {
+          await publishMutation.mutateAsync(editMeetingId);
+        }
       } else {
         await createMutation.mutateAsync({ ...payload, clientRequestId });
       }
@@ -323,14 +502,8 @@ export const ScheduleMeetingScreen: React.FC = () => {
     }
   };
 
-  const handlePressSubmit = async () => {
-    setError(null);
-    const validationErr = validateBeforeSave();
-    if (validationErr) {
-      setError(validationErr);
-      return;
-    }
-
+  const runConflictCheckAndSave = async () => {
+    setPublishConfirmVisible(false);
     try {
       const conflictRes = await checkConflictsMutation.mutateAsync({
         startAt: toIstIso(combinedStartEnd.start),
@@ -344,7 +517,7 @@ export const ScheduleMeetingScreen: React.FC = () => {
         return;
       }
 
-      await performSave();
+      await performSave(isDraftEdit);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to check schedule conflicts.',
@@ -352,10 +525,28 @@ export const ScheduleMeetingScreen: React.FC = () => {
     }
   };
 
+  const handlePressSubmit = async () => {
+    setError(null);
+    const validationErr = validateBeforeSave(false);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+
+    if (openForDiscussion || isDraftEdit) {
+      setPublishConfirmVisible(true);
+      return;
+    }
+
+    await runConflictCheckAndSave();
+  };
+
   const isBusy =
     checkConflictsMutation.isPending ||
     createMutation.isPending ||
-    updateMutation.isPending;
+    createDraftMutation.isPending ||
+    updateMutation.isPending ||
+    publishMutation.isPending;
 
   if (isEdit && loadingDetail) {
     return (
@@ -366,10 +557,30 @@ export const ScheduleMeetingScreen: React.FC = () => {
     );
   }
 
+  const currentPickerValue =
+    pickerState.mode === 'date'
+      ? dateObj
+      : pickerState.mode === 'start'
+      ? startTimeObj
+      : pickerState.mode === 'end'
+      ? endTimeObj
+      : pickerState.mode === 'subOpenDate'
+      ? subOpenDateObj
+      : pickerState.mode === 'subOpenTime'
+      ? subOpenTimeObj
+      : pickerState.mode === 'subCloseDate'
+      ? subCloseDateObj
+      : subCloseTimeObj;
+
+  const isDatePickerMode =
+    pickerState.mode === 'date' ||
+    pickerState.mode === 'subOpenDate' ||
+    pickerState.mode === 'subCloseDate';
+
   return (
     <View style={styles.container}>
       <AppHeader
-        title={isEdit ? 'Edit Meeting' : 'Schedule Meeting'}
+        title={isDraftEdit ? 'Edit Draft Meeting' : isEdit ? 'Edit Meeting' : 'Schedule Meeting'}
         subtitle="Admin meeting scheduler"
         onBack={() => navigation.goBack()}
       />
@@ -383,6 +594,11 @@ export const ScheduleMeetingScreen: React.FC = () => {
             { paddingBottom: insets.bottom + spacing.xxxl },
           ]}
           keyboardShouldPersistTaps="handled">
+          {/* Section A: Meeting Information */}
+          <AppText variant="title" style={styles.sectionHeading}>
+            1. Meeting Information
+          </AppText>
+
           <AppInput
             label="Meeting Title / Topic"
             placeholder="e.g., Weekly Architecture Sync"
@@ -395,7 +611,16 @@ export const ScheduleMeetingScreen: React.FC = () => {
           />
 
           <AppInput
-            label="Description / Agenda (Optional)"
+            label="Meeting Objective (Optional)"
+            placeholder="Primary goal or outcome expected from this meeting"
+            value={objective}
+            onChangeText={setObjective}
+            multiline
+            containerStyle={styles.field}
+          />
+
+          <AppInput
+            label="Description / Agenda Notes (Optional)"
             placeholder="Key discussion points or preparation notes..."
             value={description}
             onChangeText={setDescription}
@@ -403,90 +628,48 @@ export const ScheduleMeetingScreen: React.FC = () => {
             containerStyle={styles.field}
           />
 
-          {/* Date & Time Selection */}
           <View style={styles.field}>
             <AppText variant="caption" style={styles.label}>
-              Date & Time
+              Department / Team Scope (Optional)
             </AppText>
-
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Select meeting date"
-              onPress={() => setPickerState({ mode: 'date' })}
+              onPress={() => setDeptModalOpen(true)}
               style={styles.selectorRow}>
-              <Calendar size={18} color={colors.accentPrimary} strokeWidth={1.75} />
+              <Building2 size={18} color={colors.accentPrimary} strokeWidth={1.75} />
               <View style={styles.selectorBody}>
-                <AppText variant="micro" color="textSecondary">
-                  Date
-                </AppText>
                 <AppText variant="bodyMedium">
-                  {formatMeetingDate(toIstIso(combinedStartEnd.start))}
+                  {selectedDepartmentName || 'All / Organization-wide'}
+                </AppText>
+                <AppText variant="micro" color="textSecondary">
+                  Tap to associate with a department or team
                 </AppText>
               </View>
             </Pressable>
-
-            <View style={styles.timeGrid}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Select start time"
-                onPress={() => setPickerState({ mode: 'start' })}
-                style={[styles.selectorRow, styles.timeCell]}>
-                <Clock size={17} color={colors.accentPrimary} strokeWidth={1.75} />
-                <View style={styles.selectorBody}>
-                  <AppText variant="micro" color="textSecondary">
-                    Start Time
-                  </AppText>
-                  <AppText variant="bodyMedium">
-                    {formatMeetingTime(toIstIso(combinedStartEnd.start))}
-                  </AppText>
-                </View>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Select end time"
-                onPress={() => setPickerState({ mode: 'end' })}
-                style={[styles.selectorRow, styles.timeCell]}>
-                <Clock size={17} color={colors.accentSage} strokeWidth={1.75} />
-                <View style={styles.selectorBody}>
-                  <AppText variant="micro" color="textSecondary">
-                    End Time
-                  </AppText>
-                  <AppText variant="bodyMedium">
-                    {formatMeetingTime(toIstIso(combinedStartEnd.end))}
-                  </AppText>
-                </View>
-              </Pressable>
-            </View>
           </View>
 
-          {pickerState.mode !== null ? (
-            <View style={styles.pickerWrap}>
-              <DateTimePicker
-                value={
-                  pickerState.mode === 'date'
-                    ? dateObj
-                    : pickerState.mode === 'start'
-                    ? startTimeObj
-                    : endTimeObj
-                }
-                mode={pickerState.mode === 'date' ? 'date' : 'time'}
-                minimumDate={
-                  pickerState.mode === 'date' ? getStartOfToday() : undefined
-                }
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                onChange={onPickerChange}
-              />
-              {Platform.OS === 'ios' ? (
-                <AppButton
-                  label="Done"
-                  onPress={() => setPickerState({ mode: null })}
-                />
-              ) : null}
-            </View>
-          ) : null}
+          <AppInput
+            label="Physical Location (Optional)"
+            placeholder="e.g., CAD Conference Room B"
+            value={location}
+            onChangeText={setLocation}
+            containerStyle={styles.field}
+          />
 
-          {/* Participants */}
+          <AppInput
+            label="Meeting Link (Optional HTTPS URL)"
+            placeholder="https://meet.example.com/room"
+            value={externalUrl}
+            onChangeText={setExternalUrl}
+            autoCapitalize="none"
+            keyboardType="url"
+            containerStyle={styles.field}
+          />
+
+          {/* Section B: Participants */}
+          <AppText variant="title" style={styles.sectionHeading}>
+            2. Participants
+          </AppText>
           <View style={styles.field}>
             <View style={styles.participantHeader}>
               <AppText variant="caption" style={styles.label}>
@@ -551,31 +734,226 @@ export const ScheduleMeetingScreen: React.FC = () => {
             ) : null}
           </View>
 
-          <AppInput
-            label="Physical Location (Optional)"
-            placeholder="e.g., CAD Conference Room B"
-            value={location}
-            onChangeText={setLocation}
-            containerStyle={styles.field}
-          />
+          {/* Section C: Meeting Schedule */}
+          <AppText variant="title" style={styles.sectionHeading}>
+            3. Meeting Schedule
+          </AppText>
+          <View style={styles.field}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Select meeting date"
+              onPress={() => setPickerState({ mode: 'date' })}
+              style={styles.selectorRow}>
+              <Calendar size={18} color={colors.accentPrimary} strokeWidth={1.75} />
+              <View style={styles.selectorBody}>
+                <AppText variant="micro" color="textSecondary">
+                  Meeting Date
+                </AppText>
+                <AppText variant="bodyMedium">
+                  {formatMeetingDate(toIstIso(combinedStartEnd.start))}
+                </AppText>
+              </View>
+            </Pressable>
 
-          <AppInput
-            label="External Meeting URL (Optional HTTPS Link)"
-            placeholder="https://meet.example.com/room"
-            value={externalUrl}
-            onChangeText={setExternalUrl}
-            autoCapitalize="none"
-            keyboardType="url"
-            containerStyle={styles.field}
-          />
+            <View style={styles.timeGrid}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Select start time"
+                onPress={() => setPickerState({ mode: 'start' })}
+                style={[styles.selectorRow, styles.timeCell]}>
+                <Clock size={17} color={colors.accentPrimary} strokeWidth={1.75} />
+                <View style={styles.selectorBody}>
+                  <AppText variant="micro" color="textSecondary">
+                    Start Time
+                  </AppText>
+                  <AppText variant="bodyMedium">
+                    {formatMeetingTime(toIstIso(combinedStartEnd.start))}
+                  </AppText>
+                </View>
+              </Pressable>
 
-          <AppButton
-            label={isEdit ? 'Save Meeting Changes' : 'Schedule Meeting'}
-            loading={isBusy}
-            disabled={isBusy}
-            onPress={handlePressSubmit}
-            style={styles.submitBtn}
-          />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Select end time"
+                onPress={() => setPickerState({ mode: 'end' })}
+                style={[styles.selectorRow, styles.timeCell]}>
+                <Clock size={17} color={colors.accentSage} strokeWidth={1.75} />
+                <View style={styles.selectorBody}>
+                  <AppText variant="micro" color="textSecondary">
+                    End Time
+                  </AppText>
+                  <AppText variant="bodyMedium">
+                    {formatMeetingTime(toIstIso(combinedStartEnd.end))}
+                  </AppText>
+                </View>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Section D: Agenda Submission Settings */}
+          <AppText variant="title" style={styles.sectionHeading}>
+            4. Agenda Submission Settings
+          </AppText>
+          <AppCard variant="surface" style={styles.submissionCard}>
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextCol}>
+                <View style={styles.switchTitleRow}>
+                  <MessageSquarePlus
+                    size={16}
+                    color={colors.accentPrimary}
+                    strokeWidth={1.8}
+                  />
+                  <AppText variant="bodyMedium">Open for Discussion</AppText>
+                </View>
+                <AppText variant="micro" color="textSecondary">
+                  Employees will be able to submit their agenda items, suggestions
+                  and discussion points during this period.
+                </AppText>
+              </View>
+              <Switch
+                accessibilityLabel="Open for Discussion"
+                value={openForDiscussion}
+                onValueChange={handleToggleDiscussion}
+                trackColor={{ false: colors.border, true: colors.accentPrimary }}
+                thumbColor={colors.surface}
+              />
+            </View>
+
+            {openForDiscussion ? (
+              <View style={styles.windowStack}>
+                <AppText variant="micro" color="textSecondary" style={styles.windowLabel}>
+                  Submission Opens
+                </AppText>
+                <View style={styles.timeGrid}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPickerState({ mode: 'subOpenDate' })}
+                    style={[styles.selectorRow, styles.timeCell]}>
+                    <Calendar size={15} color={colors.accentPrimary} />
+                    <AppText variant="caption">
+                      {formatMeetingDate(toIstIso(subOpenDateObj))}
+                    </AppText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPickerState({ mode: 'subOpenTime' })}
+                    style={[styles.selectorRow, styles.timeCell]}>
+                    <Clock size={15} color={colors.accentPrimary} />
+                    <AppText variant="caption">
+                      {formatMeetingTime(toIstIso(subOpenTimeObj))}
+                    </AppText>
+                  </Pressable>
+                </View>
+
+                <AppText variant="micro" color="accentPrimary" style={styles.windowLabel}>
+                  Submission Deadline (Closes)
+                </AppText>
+                <View style={styles.timeGrid}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPickerState({ mode: 'subCloseDate' })}
+                    style={[styles.selectorRow, styles.timeCell]}>
+                    <Calendar size={15} color={colors.accentPrimary} />
+                    <AppText variant="caption">
+                      {formatMeetingDate(toIstIso(subCloseDateObj))}
+                    </AppText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPickerState({ mode: 'subCloseTime' })}
+                    style={[styles.selectorRow, styles.timeCell]}>
+                    <Clock size={15} color={colors.accentPrimary} />
+                    <AppText variant="caption">
+                      {formatMeetingTime(toIstIso(subCloseTimeObj))}
+                    </AppText>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+          </AppCard>
+
+          {pickerState.mode !== null ? (
+            <View style={styles.pickerWrap}>
+              <DateTimePicker
+                value={currentPickerValue}
+                mode={isDatePickerMode ? 'date' : 'time'}
+                minimumDate={isDatePickerMode ? getStartOfToday() : undefined}
+                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                onChange={onPickerChange}
+              />
+              {Platform.OS === 'ios' ? (
+                <AppButton
+                  label="Done"
+                  onPress={() => setPickerState({ mode: null })}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Section E: Review Before Publishing */}
+          <AppText variant="title" style={styles.sectionHeading}>
+            5. Review Before Publishing
+          </AppText>
+          <AppCard variant="sand" style={styles.reviewSummaryCard}>
+            <AppText variant="bodyMedium">
+              {title.trim() || 'Untitled Meeting'}
+            </AppText>
+            {objective.trim() ? (
+              <AppText variant="micro" color="textSecondary">
+                Objective: {objective.trim()}
+              </AppText>
+            ) : null}
+            <AppText variant="caption" color="textPrimary">
+              Schedule: {formatMeetingDate(toIstIso(combinedStartEnd.start))} ·{' '}
+              {formatMeetingTimeRange(
+                toIstIso(combinedStartEnd.start),
+                toIstIso(combinedStartEnd.end),
+              )}{' '}
+              (IST)
+            </AppText>
+            <AppText variant="caption" color="textSecondary">
+              Participants: {selectedEmployeeIds.length} invited
+              {selectedDepartmentName ? ` · Dept: ${selectedDepartmentName}` : ''}
+            </AppText>
+            <AppText variant="caption" color={openForDiscussion ? 'success' : 'textSecondary'}>
+              Agenda Window:{' '}
+              {openForDiscussion && combinedSubmissionWindow
+                ? `${formatMeetingDateTime(toIstIso(combinedSubmissionWindow.opens))} → ${formatMeetingDateTime(toIstIso(combinedSubmissionWindow.closes))}`
+                : 'Not enabled'}
+            </AppText>
+            <AppText variant="micro" color="neutral">
+              Publishing sends in-app notifications and email invitations to all
+              invited participants. Saving as Draft keeps the meeting hidden from
+              employees until published.
+            </AppText>
+          </AppCard>
+
+          <View style={styles.submitRow}>
+            {!isEdit || isDraftEdit ? (
+              <AppButton
+                label="Save as Draft"
+                variant="secondary"
+                loading={createDraftMutation.isPending}
+                disabled={isBusy}
+                onPress={handleSaveAsDraft}
+                style={styles.halfBtn}
+              />
+            ) : null}
+
+            <AppButton
+              label={
+                isDraftEdit
+                  ? 'Publish Meeting'
+                  : isEdit
+                  ? 'Save Meeting Changes'
+                  : 'Schedule Meeting'
+              }
+              loading={isBusy && !createDraftMutation.isPending}
+              disabled={isBusy}
+              onPress={handlePressSubmit}
+              style={!isEdit || isDraftEdit ? styles.halfBtn : styles.fullBtn}
+            />
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -682,7 +1060,66 @@ export const ScheduleMeetingScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* Participant Overlap Conflict Warning Modal */}
+      {/* Department / Team Scope Modal */}
+      <Modal
+        visible={deptModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setDeptModalOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.sheet, shadows.sheet]}>
+            <View style={styles.sheetHeader}>
+              <AppText variant="h2">Select Department / Team</AppText>
+              <Pressable onPress={() => setDeptModalOpen(false)} hitSlop={8}>
+                <X size={20} color={colors.textPrimary} />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.modalList}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setDepartmentId(null);
+                  setDeptModalOpen(false);
+                }}
+                style={styles.modalRow}>
+                <AppText variant="bodyMedium">All / Organization-wide</AppText>
+              </Pressable>
+              {teams.map(team => (
+                <Pressable
+                  key={team.id}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setDepartmentId(team.id);
+                    setDeptModalOpen(false);
+                  }}
+                  style={[
+                    styles.modalRow,
+                    departmentId === team.id && styles.modalRowSelected,
+                  ]}>
+                  <Building2 size={16} color={colors.accentPrimary} />
+                  <AppText variant="bodyMedium" style={styles.flex}>
+                    {team.name}
+                  </AppText>
+                  {departmentId === team.id ? (
+                    <Check size={16} color={colors.accentPrimary} />
+                  ) : null}
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <ConfirmModal
+        visible={publishConfirmVisible}
+        title="Confirm Meeting Publication"
+        message={`Publishing "${title.trim()}" will immediately send in-app notifications and email invitations to all ${selectedEmployeeIds.length} selected participant(s).`}
+        confirmLabel="Publish Now"
+        onConfirm={runConflictCheckAndSave}
+        onCancel={() => setPublishConfirmVisible(false)}
+      />
+
       <ErrorPopupModal
         visible={Boolean(error)}
         title="Unable to Schedule Meeting"
@@ -728,9 +1165,9 @@ export const ScheduleMeetingScreen: React.FC = () => {
                 style={styles.conflictBtn}
               />
               <AppButton
-                label={isEdit ? 'Save Anyway' : 'Schedule Anyway'}
-                loading={createMutation.isPending || updateMutation.isPending}
-                onPress={performSave}
+                label={isEdit && !isDraftEdit ? 'Save Anyway' : 'Schedule Anyway'}
+                loading={createMutation.isPending || updateMutation.isPending || publishMutation.isPending}
+                onPress={() => performSave(isDraftEdit)}
                 style={styles.conflictBtn}
               />
             </View>
@@ -742,29 +1179,16 @@ export const ScheduleMeetingScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bgPrimary,
+  container: { flex: 1, backgroundColor: colors.bgPrimary },
+  flex: { flex: 1 },
+  content: { padding: spacing.md },
+  sectionHeading: {
+    color: colors.textPrimary,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  flex: {
-    flex: 1,
-  },
-  content: {
-    padding: spacing.md,
-  },
-  field: {
-    marginBottom: spacing.md,
-  },
-  label: {
-    color: colors.textSecondary,
-    marginBottom: spacing.xs,
-    fontWeight: '600',
-  },
-  errorBanner: {
-    borderColor: colors.error,
-    backgroundColor: '#F6E5E2',
-    marginBottom: spacing.md,
-  },
+  field: { marginBottom: spacing.md },
+  label: { color: colors.textSecondary, marginBottom: spacing.xs, fontWeight: '600' },
   selectorRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -777,17 +1201,25 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     minHeight: touchTarget.minHeight,
   },
-  selectorBody: {
-    flex: 1,
-  },
-  timeGrid: {
+  selectorBody: { flex: 1 },
+  timeGrid: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+  timeCell: { flex: 1 },
+  submissionCard: { marginBottom: spacing.md, gap: spacing.sm },
+  switchRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
   },
-  timeCell: {
-    flex: 1,
+  switchTextCol: { flex: 1, gap: 4 },
+  switchTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  windowStack: {
+    paddingTop: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    gap: 6,
   },
+  windowLabel: { fontWeight: '600', marginTop: 4 },
   pickerWrap: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
@@ -804,25 +1236,15 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.xs,
   },
-  participantBtns: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
+  participantBtns: { flexDirection: 'row', gap: spacing.sm },
   smallActionBtn: {
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: radius.full,
     backgroundColor: colors.accentSoft,
   },
-  smallActionText: {
-    fontWeight: '600',
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginTop: spacing.sm,
-  },
+  smallActionText: { fontWeight: '600' },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
   empChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -834,12 +1256,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
   },
-  empChipText: {
-    color: colors.textPrimary,
-  },
-  submitBtn: {
-    marginTop: spacing.sm,
-  },
+  empChipText: { color: colors.textPrimary },
+  reviewSummaryCard: { marginBottom: spacing.md, gap: 6 },
+  submitRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+  halfBtn: { flex: 1 },
+  fullBtn: { flex: 1 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(41, 42, 38, 0.45)',
@@ -858,12 +1279,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  teamHint: {
-    marginBottom: spacing.xs,
-  },
-  modalList: {
-    maxHeight: 380,
-  },
+  teamHint: { marginBottom: spacing.xs },
+  modalList: { maxHeight: 380 },
   modalRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -874,12 +1291,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  modalRowSelected: {
-    backgroundColor: '#FAF4EE',
-  },
-  modalRowText: {
-    flex: 1,
-  },
+  modalRowSelected: { backgroundColor: '#FAF4EE' },
+  modalRowText: { flex: 1 },
   checkBox: {
     width: 22,
     height: 22,
@@ -906,18 +1319,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     maxHeight: '78%',
   },
-  conflictHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  conflictTitle: {
-    color: colors.textPrimary,
-    flex: 1,
-  },
-  conflictList: {
-    maxHeight: 240,
-  },
+  conflictHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  conflictTitle: { color: colors.textPrimary, flex: 1 },
+  conflictList: { maxHeight: 240 },
   conflictEmpBlock: {
     backgroundColor: colors.bgPrimary,
     borderRadius: radius.md,
@@ -925,12 +1329,6 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
     gap: 3,
   },
-  conflictActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  conflictBtn: {
-    flex: 1,
-  },
+  conflictActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+  conflictBtn: { flex: 1 },
 });

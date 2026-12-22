@@ -377,13 +377,28 @@ export type MeetingEmailVariant =
   | 'RESCHEDULED'
   | 'CANCELLED'
   | 'REMINDER'
-  | 'PARTICIPANT_REMOVED';
+  | 'PARTICIPANT_REMOVED'
+  | 'SUBMISSION_REMINDER'
+  | 'SUBMISSION_CLOSED'
+  | 'SUBMISSION_REOPENED'
+  | 'REPORT_READY';
+
+export interface MeetingReportSummaryEmailData {
+  totalInvited: number;
+  submittedEmployees: number;
+  notSubmittedEmployees: number;
+  totalSubmissions: number;
+  agendaCount: number;
+  suggestionCount: number;
+  discussionPointCount: number;
+}
 
 export interface MeetingEmailTemplateInput {
   variant: MeetingEmailVariant;
   recipientName: string;
   meetingTitle: string;
   description?: string | null;
+  objective?: string | null;
   dateLabel: string;
   timeRangeLabel: string;
   timeZone: string;
@@ -395,14 +410,21 @@ export interface MeetingEmailTemplateInput {
   participantNames?: string[];
   cancellationReason?: string | null;
   reminderLeadLabel?: string | null;
+  submissionDeadlineLabel?: string | null;
+  reopenReason?: string | null;
+  reportSummary?: MeetingReportSummaryEmailData | null;
 }
 
 export function renderMeetingEmail(
   input: MeetingEmailTemplateInput,
 ): EmailTemplateResult {
-  const displayTimeZone = 'IST';
-  let heading = `Meeting Invitation: ${input.meetingTitle}`;
-  let leadSentence = `You have been invited to "${input.meetingTitle}".`;
+  const displayTimeZone = input.timeZone || 'IST';
+  let heading = input.submissionDeadlineLabel
+    ? `New Meeting Scheduled — ${input.meetingTitle}`
+    : `Meeting Invitation: ${input.meetingTitle}`;
+  let leadSentence = input.submissionDeadlineLabel
+    ? `You have been invited to ${input.meetingTitle}. Open TaskFlow to view the meeting and submit your agenda or suggestions.`
+    : `You have been invited to "${input.meetingTitle}".`;
 
   if (input.variant === 'ADMIN_CONFIRMATION') {
     heading = `Meeting Scheduled: ${input.meetingTitle}`;
@@ -421,6 +443,22 @@ export function renderMeetingEmail(
   } else if (input.variant === 'PARTICIPANT_REMOVED') {
     heading = `Removed from Meeting: ${input.meetingTitle}`;
     leadSentence = `You have been removed from the participant list for "${input.meetingTitle}".`;
+  } else if (input.variant === 'SUBMISSION_REMINDER') {
+    heading = `Agenda Submission Reminder — ${input.meetingTitle}`;
+    leadSentence = input.submissionDeadlineLabel
+      ? `Reminder: The agenda submission window for "${input.meetingTitle}" closes on ${input.submissionDeadlineLabel}. Open TaskFlow to submit your agenda items, suggestions, or discussion points.`
+      : `Reminder: Please submit your agenda items or suggestions for "${input.meetingTitle}" before the deadline.`;
+  } else if (input.variant === 'SUBMISSION_CLOSED') {
+    heading = `Agenda Submissions Closed — ${input.meetingTitle}`;
+    leadSentence = `The agenda submission window for ${input.meetingTitle} is now closed. Your submitted agenda and suggestions have been recorded.`;
+  } else if (input.variant === 'SUBMISSION_REOPENED') {
+    heading = `Agenda Submissions Reopened — ${input.meetingTitle}`;
+    leadSentence = input.submissionDeadlineLabel
+      ? `The agenda submission window for "${input.meetingTitle}" has been reopened until ${input.submissionDeadlineLabel}.`
+      : `The agenda submission window for "${input.meetingTitle}" has been reopened.`;
+  } else if (input.variant === 'REPORT_READY') {
+    heading = `Meeting Agenda Report Ready — ${input.meetingTitle}`;
+    leadSentence = `The agenda submission window for "${input.meetingTitle}" has closed and the consolidated meeting report is ready for review in TaskFlow.`;
   }
 
   const prevHtml =
@@ -431,6 +469,37 @@ export function renderMeetingEmail(
   const locationHtml = input.location
     ? `<p style="margin:6px 0 0 0;font-size:13px;color:#292A26;"><strong>Location:</strong> ${escapeHtml(input.location)}</p>`
     : '';
+
+  const deadlineHtml =
+    input.submissionDeadlineLabel &&
+    input.variant !== 'CANCELLED' &&
+    input.variant !== 'PARTICIPANT_REMOVED' &&
+    input.variant !== 'SUBMISSION_CLOSED'
+      ? `<p style="margin:6px 0 0 0;font-size:13px;color:#A66B52;"><strong>Agenda submission closes:</strong> ${escapeHtml(input.submissionDeadlineLabel)}</p>`
+      : '';
+
+  const objectiveHtml = input.objective
+    ? `<p style="margin:6px 0 0 0;font-size:13px;color:#292A26;"><strong>Objective:</strong> ${escapeHtml(input.objective)}</p>`
+    : '';
+
+  const reopenHtml =
+    input.variant === 'SUBMISSION_REOPENED' && input.reopenReason
+      ? `<p style="margin:10px 0 0 0;padding:10px 12px;background:#EEE9DF;border:1px solid #E5DED2;border-radius:8px;font-size:13px;color:#292A26;"><strong>Reopen Reason:</strong> ${escapeHtml(input.reopenReason)}</p>`
+      : '';
+
+  const reportSummaryHtml =
+    input.variant === 'REPORT_READY' && input.reportSummary
+      ? `<div style="margin:12px 0 0 0;padding:14px;background:#F5F1E9;border:1px solid #E5DED2;border-radius:10px;">
+           <div style="font-size:11px;font-weight:700;color:#A66B52;letter-spacing:0.5px;margin-bottom:8px;">CONSOLIDATED SUBMISSION SUMMARY</div>
+           <table role="presentation" style="width:100%;border-collapse:collapse;font-size:13px;">
+             <tr><td style="padding:3px 0;color:#77766E;">Total Invited Participants</td><td style="padding:3px 0;text-align:right;font-weight:600;">${input.reportSummary.totalInvited}</td></tr>
+             <tr><td style="padding:3px 0;color:#77766E;">Employees Participated</td><td style="padding:3px 0;text-align:right;font-weight:600;color:#2E6F40;">${input.reportSummary.submittedEmployees}</td></tr>
+             <tr><td style="padding:3px 0;color:#77766E;">Did Not Submit</td><td style="padding:3px 0;text-align:right;font-weight:600;">${input.reportSummary.notSubmittedEmployees}</td></tr>
+             <tr><td style="padding:3px 0;color:#77766E;">Total Submissions</td><td style="padding:3px 0;text-align:right;font-weight:600;">${input.reportSummary.totalSubmissions}</td></tr>
+             <tr><td style="padding:3px 0;color:#77766E;">Agenda Items / Suggestions / Discussion Points</td><td style="padding:3px 0;text-align:right;font-weight:600;">${input.reportSummary.agendaCount} / ${input.reportSummary.suggestionCount} / ${input.reportSummary.discussionPointCount}</td></tr>
+           </table>
+         </div>`
+      : '';
 
   const agendaHtml = input.description
     ? `<div style="margin:12px 0 0 0;padding:12px;background:#FFFCF7;border:1px solid #E5DED2;border-radius:8px;font-size:13px;color:#292A26;">
@@ -454,7 +523,9 @@ export function renderMeetingEmail(
 
   const participants = input.participantNames ?? [];
   const participantHtml =
-    participants.length > 0 && input.variant !== 'PARTICIPANT_REMOVED'
+    participants.length > 0 &&
+    input.variant !== 'PARTICIPANT_REMOVED' &&
+    input.variant !== 'REPORT_READY'
       ? `<div style="margin:12px 0 0 0;font-size:13px;color:#77766E;"><strong>Participants (${participants.length}):</strong> ${escapeHtml(participants.slice(0, 15).join(', '))}${participants.length > 15 ? ` +${participants.length - 15} more` : ''}</div>`
       : '';
 
@@ -465,16 +536,20 @@ export function renderMeetingEmail(
      <p style="margin:0 0 14px 0;">${escapeHtml(leadSentence)}</p>
      <div style="padding:14px;background:#EEE9DF;border:1px solid #E5DED2;border-radius:10px;">
        ${prevHtml}
-       <p style="margin:0;font-size:14px;color:#292A26;"><strong>Date:</strong> ${escapeHtml(input.dateLabel)}</p>
+       <p style="margin:0;font-size:14px;color:#292A26;"><strong>Meeting date:</strong> ${escapeHtml(input.dateLabel)}</p>
        <p style="margin:6px 0 0 0;font-size:14px;color:#292A26;"><strong>Time:</strong> ${escapeHtml(input.timeRangeLabel)} (${displayTimeZone})</p>
        ${input.organizerName ? `<p style="margin:6px 0 0 0;font-size:13px;color:#77766E;"><strong>Organizer:</strong> ${escapeHtml(input.organizerName)}</p>` : ''}
        ${locationHtml}
+       ${objectiveHtml}
+       ${deadlineHtml}
      </div>
      ${cancelHtml}
+     ${reopenHtml}
+     ${reportSummaryHtml}
      ${agendaHtml}
      ${joinBtnHtml}
      ${participantHtml}
-     <p style="margin:14px 0 0 0;font-size:12px;color:#77766E;">Open TaskFlow Mobile to inspect complete meeting details and updates.</p>`,
+     <p style="margin:14px 0 0 0;font-size:12px;color:#77766E;">${input.variant === 'REPORT_READY' ? 'Open TaskFlow to view the complete consolidated meeting report.' : 'Open TaskFlow Mobile to inspect complete meeting details and updates.'}</p>`,
   );
 
   const textLines = [
@@ -488,22 +563,47 @@ export function renderMeetingEmail(
     input.previousTimeRangeLabel
       ? [`Previous Schedule: ${input.previousDateLabel} ${input.previousTimeRangeLabel} (${displayTimeZone})`]
       : []),
-    `Date: ${input.dateLabel}`,
+    `Meeting date: ${input.dateLabel}`,
     `Time: ${input.timeRangeLabel} (${displayTimeZone})`,
     ...(input.organizerName ? [`Organizer: ${input.organizerName}`] : []),
     ...(input.location ? [`Location: ${input.location}`] : []),
+    ...(input.objective ? [`Objective: ${input.objective}`] : []),
+    ...(input.submissionDeadlineLabel &&
+    input.variant !== 'CANCELLED' &&
+    input.variant !== 'PARTICIPANT_REMOVED' &&
+    input.variant !== 'SUBMISSION_CLOSED'
+      ? [`Agenda submission closes: ${input.submissionDeadlineLabel}`]
+      : []),
     ...(input.externalUrl && input.variant !== 'CANCELLED' && input.variant !== 'PARTICIPANT_REMOVED'
       ? [`Meeting URL: ${input.externalUrl}`]
       : []),
     ...(input.variant === 'CANCELLED' && input.cancellationReason
       ? [`Reason: ${input.cancellationReason}`]
       : []),
+    ...(input.variant === 'SUBMISSION_REOPENED' && input.reopenReason
+      ? [`Reopen Reason: ${input.reopenReason}`]
+      : []),
+    ...(input.variant === 'REPORT_READY' && input.reportSummary
+      ? [
+          '',
+          'Consolidated Submission Summary:',
+          `- Invited Participants: ${input.reportSummary.totalInvited}`,
+          `- Employees Participated: ${input.reportSummary.submittedEmployees}`,
+          `- Did Not Submit: ${input.reportSummary.notSubmittedEmployees}`,
+          `- Total Submissions: ${input.reportSummary.totalSubmissions}`,
+          `- Breakdown (Agenda / Suggestion / Discussion Point): ${input.reportSummary.agendaCount} / ${input.reportSummary.suggestionCount} / ${input.reportSummary.discussionPointCount}`,
+        ]
+      : []),
     ...(input.description ? ['', 'Agenda:', input.description] : []),
-    ...(participants.length > 0 && input.variant !== 'PARTICIPANT_REMOVED'
+    ...(participants.length > 0 &&
+    input.variant !== 'PARTICIPANT_REMOVED' &&
+    input.variant !== 'REPORT_READY'
       ? ['', `Participants (${participants.length}): ${participants.join(', ')}`]
       : []),
     '',
-    'Open TaskFlow Mobile to view meeting details.',
+    input.variant === 'REPORT_READY'
+      ? 'Open TaskFlow to view the consolidated meeting report.'
+      : 'Open TaskFlow Mobile to view meeting details.',
   ];
 
   return {

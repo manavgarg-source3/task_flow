@@ -23,9 +23,12 @@ export interface ResolvedNavigationTarget {
     | 'PersonalTaskDetails'
     | 'TeamDetails'
     | 'MyTeams'
-    | 'MeetingDetails';
+    | 'MeetingDetails'
+    | 'MeetingReport';
   params?: Record<string, string>;
 }
+
+const UUID_OR_SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{3,128}$/;
 
 export function resolveNotificationNavigation(
   payload: NotificationTapPayload | null | undefined,
@@ -125,13 +128,34 @@ export function resolveNotificationNavigation(
     payload.eventType === 'MEETING_REMINDER' ||
     payload.eventType === 'MEETING_INVITATION_UPDATED' ||
     payload.eventType === 'MEETING_PARTICIPANT_REMOVED' ||
+    payload.eventType === 'MEETING_SUBMISSION_OPENED' ||
+    payload.eventType === 'MEETING_SUBMISSION_REMINDER' ||
+    payload.eventType === 'MEETING_SUBMISSION_CLOSED' ||
+    payload.eventType === 'MEETING_SUBMISSION_REOPENED' ||
+    payload.eventType === 'MEETING_REPORT_READY' ||
     payload.targetScreen === 'MeetingDetails' ||
+    payload.targetScreen === 'MeetingReport' ||
     Boolean(payload.meetingId);
 
-  if (isMeeting && payload.meetingId) {
+  if (
+    isMeeting &&
+    payload.meetingId &&
+    UUID_OR_SAFE_ID_REGEX.test(payload.meetingId.trim())
+  ) {
+    const meetingId = payload.meetingId.trim();
+    if (
+      auth.user.role === 'ADMIN' &&
+      (payload.eventType === 'MEETING_REPORT_READY' ||
+        payload.targetScreen === 'MeetingReport')
+    ) {
+      return {
+        screen: 'MeetingReport',
+        params: { meetingId },
+      };
+    }
     return {
       screen: 'MeetingDetails',
-      params: { meetingId: payload.meetingId },
+      params: { meetingId },
     };
   }
 

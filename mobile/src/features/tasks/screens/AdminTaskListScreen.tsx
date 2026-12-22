@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Plus } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AdminTaskFilterKey } from '../../../app/navigation/types';
 import {
   AppHeader,
   EmptyState,
+  ErrorState,
   FilterChips,
+  LoadingState,
   SearchInput,
   TaskCard,
 } from '../../../components';
@@ -15,9 +18,16 @@ import { colors, radius, spacing, touchTarget } from '../../../theme';
 import { computeIsOverdue, toTaskSummary } from '../../../utils/taskLifecycle';
 
 export const AdminTaskListScreen: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { data: taskData } = useAdminTasks({ limit: 100 });
+  const {
+    data: taskData,
+    isLoading,
+    isError,
+    isRefetching,
+    refetch,
+  } = useAdminTasks({ limit: 100 });
   const { data: empData } = useAdminEmployees({ limit: 100 });
   const tasks = useMemo(() => taskData?.tasks ?? [], [taskData?.tasks]);
   const employees = useMemo(() => empData?.employees ?? [], [empData?.employees]);
@@ -138,35 +148,54 @@ export const AdminTaskListScreen: React.FC = () => {
         </View>
       </View>
 
-      <FlatList
-        data={filteredTasks}
-        keyExtractor={item => item.id}
-        contentContainerStyle={styles.listContent}
-        ItemSeparatorComponent={ListSeparator}
-        renderItem={({ item }) => (
-          <TaskCard
-            task={item}
-            onPress={taskId =>
-              navigation.navigate('AdminTaskDetails', { taskId })
-            }
-          />
-        )}
-        ListEmptyComponent={
-          <EmptyState
-            title="No tasks match these filters"
-            description="Adjust your search or create a new task assignment."
-            actionLabel={filter !== 'ALL' || search ? 'Clear Filters' : 'Create Task'}
-            onAction={() => {
-              if (filter !== 'ALL' || search) {
-                setFilter('ALL');
-                setSearch('');
-              } else {
-                navigation.navigate('CreateTask');
+      {isLoading ? (
+        <LoadingState rows={4} style={styles.stateWrap} />
+      ) : isError ? (
+        <ErrorState
+          title="Could not load tasks"
+          message="Please check your connection and try again."
+          onRetry={() => {
+            refetch().catch(() => {});
+          }}
+        />
+      ) : (
+        <FlatList
+          data={filteredTasks}
+          keyExtractor={item => item.id}
+          refreshing={isRefetching}
+          onRefresh={() => {
+            refetch().catch(() => {});
+          }}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(insets.bottom, spacing.md) + spacing.lg },
+          ]}
+          ItemSeparatorComponent={ListSeparator}
+          renderItem={({ item }) => (
+            <TaskCard
+              task={item}
+              onPress={taskId =>
+                navigation.navigate('AdminTaskDetails', { taskId })
               }
-            }}
-          />
-        }
-      />
+            />
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              title="No tasks match these filters"
+              description="Adjust your search or create a new task assignment."
+              actionLabel={filter !== 'ALL' || search ? 'Clear Filters' : 'Create Task'}
+              onAction={() => {
+                if (filter !== 'ALL' || search) {
+                  setFilter('ALL');
+                  setSearch('');
+                } else {
+                  navigation.navigate('CreateTask');
+                }
+              }}
+            />
+          }
+        />
+      )}
     </View>
   );
 };
@@ -191,10 +220,13 @@ const styles = StyleSheet.create({
   chipsWrap: {
     marginTop: spacing.xs,
   },
+  stateWrap: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+  },
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.xs,
-    paddingBottom: spacing.xxl,
   },
   separator: {
     height: spacing.sm,

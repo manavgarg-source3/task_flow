@@ -405,7 +405,7 @@ export const AdminTaskFormScreen: React.FC = () => {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
@@ -1018,10 +1018,16 @@ const styles = StyleSheet.create({
   },
   selectorLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   selectorText: { marginLeft: spacing.sm, flex: 1 },
-  priorityRow: { flexDirection: 'row', gap: spacing.xs },
+  priorityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
   priorityChip: {
     flex: 1,
-    minHeight: 38,
+    minWidth: 74,
+    minHeight: 40,
+    paddingHorizontal: spacing.xs,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,

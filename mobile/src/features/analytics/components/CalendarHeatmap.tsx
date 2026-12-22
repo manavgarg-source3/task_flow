@@ -191,8 +191,10 @@ const styles = StyleSheet.create({
   card: { marginBottom: spacing.md },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.xs,
     marginBottom: spacing.sm,
   },
   monthNav: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

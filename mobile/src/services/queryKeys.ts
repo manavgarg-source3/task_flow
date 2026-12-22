@@ -125,12 +125,22 @@ export const queryKeys = {
   adminTeamAnalytics: (params?: Record<string, unknown>) =>
     ['admin', 'analytics', 'teams', params ?? {}] as const,
 
-  // Meetings Management (Prompt 1)
+  // Meetings Management (Prompt 1 & 2)
   meetingsRoot: ['meetings'] as const,
   adminMeetings: (params?: Record<string, unknown>) =>
     ['meetings', 'admin', 'list', params ?? {}] as const,
   employeeMeetings: (params?: Record<string, unknown>) =>
     ['meetings', 'employee', 'list', params ?? {}] as const,
+  myMeetings: (params?: Record<string, unknown>) =>
+    ['meetings', 'my', 'list', params ?? {}] as const,
+  myMeetingDetail: (meetingId: string) =>
+    ['meetings', 'my', 'detail', meetingId] as const,
+  myMeetingSubmissions: (meetingId: string) =>
+    ['meetings', 'my', 'submissions', meetingId] as const,
+  adminMeetingSubmissions: (meetingId: string, params?: Record<string, unknown>) =>
+    ['meetings', 'admin', 'submissions', meetingId, params ?? {}] as const,
+  adminMeetingReport: (meetingId: string, params?: Record<string, unknown>) =>
+    ['meetings', 'admin', 'report', meetingId, params ?? {}] as const,
   meetingCalendar: (params?: Record<string, unknown>) =>
     ['meetings', 'calendar', params ?? {}] as const,
   meetingDetail: (meetingId: string) =>

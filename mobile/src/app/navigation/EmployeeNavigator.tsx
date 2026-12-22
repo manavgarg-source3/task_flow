@@ -15,6 +15,7 @@ import { EmployeeBreakHistoryScreen } from '../../features/availability/screens/
 import { EmployeeTeamsScreen } from '../../features/teams/screens/EmployeeTeamsScreen';
 import { PersonalAnalyticsScreen } from '../../features/analytics/screens/PersonalAnalyticsScreen';
 import { PersonalMonthlyReportScreen } from '../../features/analytics/screens/PersonalMonthlyReportScreen';
+import { MyDayScreen } from '../../features/personal/screens/MyDayScreen';
 import { PersonalCategoriesScreen } from '../../features/personal/screens/PersonalCategoriesScreen';
 import { PersonalOccurrenceDetailsScreen } from '../../features/personal/screens/PersonalOccurrenceDetailsScreen';
 import { PersonalProductivityScreen } from '../../features/personal/screens/PersonalProductivityScreen';
@@ -35,7 +36,10 @@ import { RejectedTasksScreen } from '../../features/tasks/screens/RejectedTasksS
 import { SubmissionHistoryScreen } from '../../features/tasks/screens/SubmissionHistoryScreen';
 import { WorkSubmissionScreen } from '../../features/tasks/screens/WorkSubmissionScreen';
 import { MeetingCalendarScreen } from '../../features/meetings/screens/MeetingCalendarScreen';
+import { EmployeeMeetingsScreen } from '../../features/meetings/screens/EmployeeMeetingsScreen';
 import { MeetingDetailsScreen } from '../../features/meetings/screens/MeetingDetailsScreen';
+import { MeetingSubmissionFormScreen } from '../../features/meetings/screens/MeetingSubmissionFormScreen';
+import { MyMeetingSubmissionsScreen } from '../../features/meetings/screens/MyMeetingSubmissionsScreen';
 import { VoiceNotesLibraryScreen } from '../../features/voiceNotes/screens/VoiceNotesLibraryScreen';
 import { VoiceRecorderScreen } from '../../features/voiceNotes/screens/VoiceRecorderScreen';
 import { VoiceNoteDetailsScreen } from '../../features/voiceNotes/screens/VoiceNoteDetailsScreen';
@@ -109,6 +113,7 @@ export const EmployeeNavigator: React.FC = () => {
         name="PersonalProductivity"
         component={PersonalProductivityScreen}
       />
+      <Stack.Screen name="MyDay" component={MyDayScreen} />
       <Stack.Screen
         name="PersonalTaskList"
         component={PersonalTaskListScreen}
@@ -147,7 +152,16 @@ export const EmployeeNavigator: React.FC = () => {
       />
       <Stack.Screen name="MyTeams" component={EmployeeTeamsScreen} />
       <Stack.Screen name="MeetingCalendar" component={MeetingCalendarScreen} />
+      <Stack.Screen name="EmployeeMeetings" component={EmployeeMeetingsScreen} />
       <Stack.Screen name="MeetingDetails" component={MeetingDetailsScreen} />
+      <Stack.Screen
+        name="MeetingSubmissionForm"
+        component={MeetingSubmissionFormScreen}
+      />
+      <Stack.Screen
+        name="MyMeetingSubmissions"
+        component={MyMeetingSubmissionsScreen}
+      />
       <Stack.Screen name="Settings" component={SettingsScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
       <Stack.Screen name="ChatInbox" component={ChatInboxScreen} />

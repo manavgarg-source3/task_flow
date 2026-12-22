@@ -97,6 +97,11 @@ enum NotificationType {
   MEETING_REMINDER
   MEETING_INVITATION_UPDATED
   MEETING_PARTICIPANT_REMOVED
+  MEETING_SUBMISSION_OPENED
+  MEETING_SUBMISSION_REMINDER
+  MEETING_SUBMISSION_CLOSED
+  MEETING_SUBMISSION_REOPENED
+  MEETING_REPORT_READY
   VOICE_NOTE_SHARED
 }
 
@@ -353,11 +358,18 @@ model User {
   createdSnapshots            TeamMembershipSnapshot[] @relation("SnapshotCreator")
   removedFromTaskSnapshots    TeamMembershipSnapshot[] @relation("SnapshotRemover")
   createdMeetings             Meeting[]                @relation("MeetingCreator")
+  publishedMeetings           Meeting[]                @relation("MeetingPublisher")
+  closedMeetings              Meeting[]                @relation("MeetingSubmissionCloser")
   cancelledMeetings           Meeting[]                @relation("MeetingCanceller")
   completedMeetings           Meeting[]                @relation("MeetingCompleter")
   meetingParticipations       MeetingParticipant[]     @relation("MeetingParticipantEmployee")
   addedMeetingParticipants    MeetingParticipant[]     @relation("MeetingParticipantAddedBy")
   meetingReminders            MeetingReminder[]        @relation("MeetingReminderRecipient")
+  meetingSubmissions          MeetingSubmission[]      @relation("MeetingSubmissionEmployee")
+  reviewedMeetingSubmissions  MeetingSubmission[]      @relation("MeetingSubmissionReviewer")
+  deletedMeetingSubmissions   MeetingSubmission[]      @relation("MeetingSubmissionDeleter")
+  meetingSubmissionReviews    MeetingSubmissionReviewHistory[] @relation("MeetingSubmissionHistoryReviewer")
+  meetingAuditEvents          MeetingAuditEvent[]      @relation("MeetingAuditActor")
   voiceNotes                  VoiceNote[]              @relation("VoiceNoteOwner")
   voiceNoteMarkers            VoiceNoteMarker[]        @relation("VoiceNoteMarkerOwner")
   voiceNoteTaskLinks          VoiceNoteTaskLink[]      @relation("VoiceNoteTaskLinker")
@@ -1132,6 +1144,7 @@ model Team {
   assignmentGroups TaskAssignmentGroup[]
   assignedTasks    Task[]
   snapshots        TeamMembershipSnapshot[]
+  meetings         Meeting[]                @relation("MeetingDepartment")
 
   @@unique([organizationId, normalizedName])
   @@index([organizationId, status, name])
@@ -1279,9 +1292,16 @@ model TeamMembershipSnapshot {
 // ============================================================================
 
 enum MeetingStatus {
+  DRAFT
   SCHEDULED
   CANCELLED
   COMPLETED
+}
+
+enum MeetingSubmissionStatus {
+  NOT_OPEN
+  OPEN
+  CLOSED
 }
 
 enum MeetingParticipantStatus {
@@ -1289,38 +1309,59 @@ enum MeetingParticipantStatus {
 }
 
 model Meeting {
-  id                 String        @id @default(uuid()) @db.Uuid
-  organizationId     String        @default("00000000-0000-0000-0000-000000000001") @db.Uuid
-  title              String        @db.VarChar(200)
-  description        String?       @db.Text
-  startAt            DateTime      @db.Timestamptz(6)
-  endAt              DateTime      @db.Timestamptz(6)
-  timeZone           String        @default("UTC") @db.VarChar(64)
-  location           String?       @db.VarChar(255)
-  externalUrl        String?       @db.VarChar(500)
-  status             MeetingStatus @default(SCHEDULED)
-  scheduleVersion    Int           @default(1)
-  clientRequestId    String?       @unique @db.VarChar(64)
-  createdById        String        @db.Uuid
-  cancelledAt        DateTime?     @db.Timestamptz(6)
-  cancelledById      String?       @db.Uuid
-  cancellationReason String?       @db.Text
-  completedAt        DateTime?     @db.Timestamptz(6)
-  completedById      String?       @db.Uuid
-  createdAt          DateTime      @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime      @updatedAt @db.Timestamptz(6)
+  id                        String                  @id @default(uuid()) @db.Uuid
+  organizationId            String                  @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  title                     String                  @db.VarChar(200)
+  description               String?                 @db.Text
+  objective                 String?                 @db.Text
+  departmentId              String?                 @db.Uuid
+  startAt                   DateTime                @db.Timestamptz(6)
+  endAt                     DateTime                @db.Timestamptz(6)
+  submissionOpensAt         DateTime?               @db.Timestamptz(6)
+  submissionClosesAt        DateTime?               @db.Timestamptz(6)
+  timeZone                  String                  @default("UTC") @db.VarChar(64)
+  location                  String?                 @db.VarChar(255)
+  externalUrl               String?                 @db.VarChar(500)
+  status                    MeetingStatus           @default(SCHEDULED)
+  submissionStatus          MeetingSubmissionStatus @default(NOT_OPEN)
+  scheduleVersion           Int                     @default(1)
+  clientRequestId           String?                 @unique @db.VarChar(64)
+  createdById               String                  @db.Uuid
+  publishedAt               DateTime?               @db.Timestamptz(6)
+  publishedById             String?                 @db.Uuid
+  closedAt                  DateTime?               @db.Timestamptz(6)
+  closedById                String?                 @db.Uuid
+  closureReason             String?                 @db.Text
+  submissionReminderSentAt  DateTime?               @db.Timestamptz(6)
+  reportGeneratedAt         DateTime?               @db.Timestamptz(6)
+  closureNotificationSentAt DateTime?               @db.Timestamptz(6)
+  cancelledAt               DateTime?               @db.Timestamptz(6)
+  cancelledById             String?                 @db.Uuid
+  cancellationReason        String?                 @db.Text
+  completedAt               DateTime?               @db.Timestamptz(6)
+  completedById             String?                 @db.Uuid
+  createdAt                 DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt                 DateTime                @updatedAt @db.Timestamptz(6)
 
-  createdBy    User                 @relation("MeetingCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  cancelledBy  User?                @relation("MeetingCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  createdBy     User                 @relation("MeetingCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  publishedBy   User?                @relation("MeetingPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+  closedBy      User?                @relation("MeetingSubmissionCloser", fields: [closedById], references: [id], onDelete: SetNull)
+  cancelledBy   User?                @relation("MeetingCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
   completedBy   User?                @relation("MeetingCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+  department    Team?                @relation("MeetingDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
   participants  MeetingParticipant[]
   reminders     MeetingReminder[]
+  submissions   MeetingSubmission[]
+  auditEvents   MeetingAuditEvent[]
   notifications Notification[]
   outboxItems   NotificationOutbox[]
 
   @@index([organizationId, status, startAt])
   @@index([organizationId, startAt, endAt])
   @@index([createdById, startAt])
+  @@index([status, submissionStatus, submissionOpensAt])
+  @@index([status, submissionStatus, submissionClosesAt])
+  @@index([departmentId])
 }
 
 model MeetingParticipant {
@@ -1329,6 +1370,7 @@ model MeetingParticipant {
   employeeId String                   @db.Uuid
   addedById  String                   @db.Uuid
   status     MeetingParticipantStatus @default(INVITED)
+  notifiedAt DateTime?                @db.Timestamptz(6)
   addedAt    DateTime                 @default(now()) @db.Timestamptz(6)
   createdAt  DateTime                 @default(now()) @db.Timestamptz(6)
   updatedAt  DateTime                 @updatedAt @db.Timestamptz(6)
@@ -1339,6 +1381,110 @@ model MeetingParticipant {
 
   @@unique([meetingId, employeeId])
   @@index([employeeId, meetingId])
+}
+
+// ============================================================================
+// Meeting Agenda Submissions, Review History & Audit Trail
+// ============================================================================
+
+enum MeetingSubmissionType {
+  AGENDA
+  SUGGESTION
+  DISCUSSION_POINT
+}
+
+enum MeetingSubmissionReviewStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  SHORTLISTED
+  NOT_SELECTED
+}
+
+enum MeetingAuditAction {
+  MEETING_CREATED
+  MEETING_UPDATED
+  MEETING_PUBLISHED
+  MEETING_CANCELLED
+  MEETING_COMPLETED
+  SUBMISSIONS_OPENED
+  SUBMISSIONS_CLOSED_AUTO
+  SUBMISSIONS_CLOSED_EARLY
+  SUBMISSIONS_REOPENED
+  SUBMISSION_CREATED
+  SUBMISSION_UPDATED
+  SUBMISSION_DELETED
+  SUBMISSION_REVIEWED
+  REPORT_GENERATED
+}
+
+model MeetingSubmission {
+  id              String                        @id @default(uuid()) @db.Uuid
+  organizationId  String                        @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  meetingId       String                        @db.Uuid
+  employeeId      String                        @db.Uuid
+  submissionType  MeetingSubmissionType
+  title           String                        @db.VarChar(200)
+  description     String                        @db.Text
+  category        String?                       @db.VarChar(80)
+  attachments     Json?                         @db.JsonB
+  reviewStatus    MeetingSubmissionReviewStatus @default(SUBMITTED)
+  reviewRemarks   String?                       @db.Text
+  reviewedById    String?                       @db.Uuid
+  reviewedAt      DateTime?                     @db.Timestamptz(6)
+  submittedAt     DateTime                      @default(now()) @db.Timestamptz(6)
+  deletedAt       DateTime?                     @db.Timestamptz(6)
+  deletedById     String?                       @db.Uuid
+  clientRequestId String?                       @unique @db.VarChar(64)
+  createdAt       DateTime                      @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime                      @updatedAt @db.Timestamptz(6)
+
+  meeting       Meeting                          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  employee      User                             @relation("MeetingSubmissionEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  reviewedBy    User?                            @relation("MeetingSubmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  deletedBy     User?                            @relation("MeetingSubmissionDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
+  reviewHistory MeetingSubmissionReviewHistory[]
+  auditEvents   MeetingAuditEvent[]
+
+  @@index([meetingId, deletedAt, submittedAt(sort: Desc)])
+  @@index([meetingId, employeeId, deletedAt])
+  @@index([meetingId, submissionType, reviewStatus, deletedAt])
+  @@index([organizationId, employeeId])
+}
+
+model MeetingSubmissionReviewHistory {
+  id             String                        @id @default(uuid()) @db.Uuid
+  submissionId   String                        @db.Uuid
+  meetingId      String                        @db.Uuid
+  reviewedById   String                        @db.Uuid
+  previousStatus MeetingSubmissionReviewStatus
+  newStatus      MeetingSubmissionReviewStatus
+  remarks        String?                       @db.Text
+  createdAt      DateTime                      @default(now()) @db.Timestamptz(6)
+
+  submission MeetingSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewedBy User              @relation("MeetingSubmissionHistoryReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([submissionId, createdAt(sort: Desc)])
+  @@index([meetingId, createdAt(sort: Desc)])
+}
+
+model MeetingAuditEvent {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @default("00000000-0000-0000-0000-000000000001") @db.Uuid
+  meetingId      String             @db.Uuid
+  submissionId   String?            @db.Uuid
+  actorId        String?            @db.Uuid
+  action         MeetingAuditAction
+  summary        String             @db.VarChar(300)
+  metadata       Json?              @db.JsonB
+  createdAt      DateTime           @default(now()) @db.Timestamptz(6)
+
+  meeting    Meeting            @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  submission MeetingSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  actor      User?              @relation("MeetingAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([meetingId, createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
 }
 
 // ============================================================================

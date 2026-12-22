@@ -2,6 +2,7 @@ export const colors = {
   // Core Warm Minimal Surfaces & Backgrounds
   bgPrimary: '#F5F1E9', // Warm Ivory
   bgSecondary: '#EEE9DF', // Soft Sand
+  sandPressed: '#E6DFD3',
   surface: '#FFFCF7', // Warm White
   border: '#E5DED2',
 

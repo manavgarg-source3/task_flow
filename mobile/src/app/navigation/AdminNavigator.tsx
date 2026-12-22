@@ -25,6 +25,7 @@ import { TeamFormScreen } from '../../features/teams/screens/TeamFormScreen';
 import { TeamHistoryScreen } from '../../features/teams/screens/TeamHistoryScreen';
 import { TeamListScreen } from '../../features/teams/screens/TeamListScreen';
 import { NotificationCenterScreen } from '../../features/notifications/screens/NotificationCenterScreen';
+import { MyDayScreen } from '../../features/personal/screens/MyDayScreen';
 import { PersonalCategoriesScreen } from '../../features/personal/screens/PersonalCategoriesScreen';
 import { PersonalOccurrenceDetailsScreen } from '../../features/personal/screens/PersonalOccurrenceDetailsScreen';
 import { PersonalProductivityScreen } from '../../features/personal/screens/PersonalProductivityScreen';
@@ -44,8 +45,10 @@ import { AdminTaskListScreen } from '../../features/tasks/screens/AdminTaskListS
 import { AssignmentGroupDetailsScreen } from '../../features/tasks/screens/AssignmentGroupDetailsScreen';
 import { SubmissionReviewScreen } from '../../features/tasks/screens/SubmissionReviewScreen';
 import { MeetingCalendarScreen } from '../../features/meetings/screens/MeetingCalendarScreen';
+import { AdminMeetingsScreen } from '../../features/meetings/screens/AdminMeetingsScreen';
 import { ScheduleMeetingScreen } from '../../features/meetings/screens/ScheduleMeetingScreen';
 import { MeetingDetailsScreen } from '../../features/meetings/screens/MeetingDetailsScreen';
+import { MeetingReportScreen } from '../../features/meetings/screens/MeetingReportScreen';
 import { VoiceNotesLibraryScreen } from '../../features/voiceNotes/screens/VoiceNotesLibraryScreen';
 import { VoiceRecorderScreen } from '../../features/voiceNotes/screens/VoiceRecorderScreen';
 import { VoiceNoteDetailsScreen } from '../../features/voiceNotes/screens/VoiceNoteDetailsScreen';
@@ -116,9 +119,11 @@ export const AdminNavigator: React.FC = () => {
       />
       <Stack.Screen name="SubmissionReview" component={SubmissionReviewScreen} />
       <Stack.Screen name="MeetingCalendar" component={MeetingCalendarScreen} />
+      <Stack.Screen name="AdminMeetings" component={AdminMeetingsScreen} />
       <Stack.Screen name="ScheduleMeeting" component={ScheduleMeetingScreen} />
       <Stack.Screen name="EditMeeting" component={ScheduleMeetingScreen} />
       <Stack.Screen name="MeetingDetails" component={MeetingDetailsScreen} />
+      <Stack.Screen name="MeetingReport" component={MeetingReportScreen} />
       <Stack.Screen name="AddEmployee" component={AddEmployeeScreen} />
       <Stack.Screen name="EmployeeDetails" component={EmployeeDetailsScreen} />
       <Stack.Screen
@@ -139,6 +144,7 @@ export const AdminNavigator: React.FC = () => {
         name="PersonalProductivity"
         component={PersonalProductivityScreen}
       />
+      <Stack.Screen name="MyDay" component={MyDayScreen} />
       <Stack.Screen
         name="PersonalTaskList"
         component={PersonalTaskListScreen}

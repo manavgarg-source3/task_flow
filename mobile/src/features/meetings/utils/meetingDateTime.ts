@@ -162,3 +162,29 @@ export function getLocalTodayDateKey(): string {
     now.getDate(),
   );
 }
+
+export function formatMeetingDateTime(iso: string, timeZone?: string): string {
+  return `${formatMeetingDate(iso, timeZone)} · ${formatMeetingTime(iso, timeZone)} (IST)`;
+}
+
+export function formatSubmissionCountdown(
+  closesAtIso: string | null | undefined,
+  nowMs: number = Date.now(),
+): string | null {
+  if (!closesAtIso) return null;
+  const targetMs = new Date(closesAtIso).getTime();
+  if (!Number.isFinite(targetMs)) return null;
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return 'Submission deadline passed';
+
+  const totalMinutes = Math.floor(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days >= 2) return `${days} days left to submit`;
+  if (days === 1) return hours > 0 ? `1 day ${hours}h left to submit` : '1 day left to submit';
+  if (hours >= 1) return minutes > 0 ? `${hours}h ${minutes}m left to submit` : `${hours}h left to submit`;
+  if (minutes >= 1) return `${minutes} min left to submit`;
+  return 'Less than 1 min left to submit';
+}

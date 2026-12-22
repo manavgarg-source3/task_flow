@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ChevronRight, Plus, UserCheck } from 'lucide-react-native';
+import { CheckSquare, ChevronRight, Plus, UserCheck } from 'lucide-react-native';
 import { AppCard, AppText } from '../../../components';
 import { usePersonalSummary } from '../../../services/hooks';
 import { colors, radius, spacing } from '../../../theme';
@@ -8,11 +8,12 @@ import { colors, radius, spacing } from '../../../theme';
 export interface PersonalProductivityCardProps {
   onOpenOverview: () => void;
   onQuickAdd: () => void;
+  onOpenMyDay?: () => void;
 }
 
 export const PersonalProductivityCard: React.FC<
   PersonalProductivityCardProps
-> = ({ onOpenOverview, onQuickAdd }) => {
+> = ({ onOpenOverview, onQuickAdd, onOpenMyDay }) => {
   const { data: summary } = usePersonalSummary();
 
   return (
@@ -28,16 +29,33 @@ export const PersonalProductivityCard: React.FC<
           </View>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Quick add personal task"
-          onPress={onQuickAdd}
-          style={styles.quickAddBtn}>
-          <Plus size={14} color={colors.surface} strokeWidth={2.25} />
-          <AppText variant="micro" color="surface" style={styles.quickAddText}>
-            Add Personal
-          </AppText>
-        </Pressable>
+        <View style={styles.headerActions}>
+          {onOpenMyDay ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open My Day checklist"
+              onPress={onOpenMyDay}
+              style={styles.myDayBtn}>
+              <CheckSquare size={14} color={colors.accentPrimary} strokeWidth={2} />
+              <AppText
+                variant="micro"
+                color="accentPrimary"
+                style={styles.quickAddText}>
+                My Day
+              </AppText>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Quick add personal task"
+            onPress={onQuickAdd}
+            style={styles.quickAddBtn}>
+            <Plus size={14} color={colors.surface} strokeWidth={2.25} />
+            <AppText variant="micro" color="surface" style={styles.quickAddText}>
+              Add Personal
+            </AppText>
+          </Pressable>
+        </View>
       </View>
 
       <AppCard
@@ -50,7 +68,7 @@ export const PersonalProductivityCard: React.FC<
             <AppText variant="h2" tabularNums>
               {summary?.today ?? 0}
             </AppText>
-            <AppText variant="micro" color="textSecondary">
+            <AppText variant="micro" color="textSecondary" numberOfLines={1}>
               Today
             </AppText>
           </View>
@@ -59,8 +77,8 @@ export const PersonalProductivityCard: React.FC<
             <AppText variant="h2" color="accentPrimary" tabularNums>
               {summary?.inProgress ?? 0}
             </AppText>
-            <AppText variant="micro" color="textSecondary">
-              In Progress
+            <AppText variant="micro" color="textSecondary" numberOfLines={1}>
+              Active
             </AppText>
           </View>
           <View style={styles.divider} />
@@ -68,8 +86,8 @@ export const PersonalProductivityCard: React.FC<
             <AppText variant="h2" color="success" tabularNums>
               {summary?.completed ?? 0}
             </AppText>
-            <AppText variant="micro" color="textSecondary">
-              Completed
+            <AppText variant="micro" color="textSecondary" numberOfLines={1}>
+              Done
             </AppText>
           </View>
           <View style={styles.divider} />
@@ -77,7 +95,7 @@ export const PersonalProductivityCard: React.FC<
             <AppText variant="h2" color="error" tabularNums>
               {summary?.overdue ?? 0}
             </AppText>
-            <AppText variant="micro" color="textSecondary">
+            <AppText variant="micro" color="textSecondary" numberOfLines={1}>
               Overdue
             </AppText>
           </View>
@@ -103,9 +121,10 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs,
     marginBottom: spacing.sm,
   },
   titleCluster: {
@@ -129,6 +148,21 @@ const styles = StyleSheet.create({
   },
   privateText: {
     marginLeft: 4,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
+  myDayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.full,
   },
   quickAddBtn: {
     flexDirection: 'row',

@@ -32,7 +32,10 @@ export const AppCard: React.FC<AppCardProps> = ({
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         onPress={onPress}
-        style={({ pressed }) => [...cardStyles, pressed && styles.pressed]}>
+        style={({ pressed }) => [
+          ...cardStyles,
+          pressed && (variant === 'sand' ? styles.sandPressed : styles.pressed),
+        ]}>
         {children}
       </Pressable>
     );
@@ -56,5 +59,8 @@ const styles = StyleSheet.create({
   },
   pressed: {
     backgroundColor: colors.bgSecondary,
+  },
+  sandPressed: {
+    backgroundColor: colors.sandPressed,
   },
 });

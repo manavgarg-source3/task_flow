@@ -66,7 +66,12 @@ export const AppButton: React.FC<AppButtonProps> = ({
       ) : (
         <View style={styles.content}>
           {leftIcon ? <View style={styles.iconSlot}>{leftIcon}</View> : null}
-          <AppText variant="bodyMedium" color={textColor}>
+          <AppText
+            variant="bodyMedium"
+            color={textColor}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}>
             {label}
           </AppText>
         </View>

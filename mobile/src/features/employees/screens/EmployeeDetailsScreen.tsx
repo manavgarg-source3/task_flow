@@ -21,7 +21,7 @@ import {
   Avatar,
   ConfirmModal,
   EmptyState,
-  ErrorState,
+  LoadingState,
   TaskCard,
 } from '../../../components';
 import {
@@ -49,7 +49,7 @@ export const EmployeeDetailsScreen: React.FC = () => {
 
   const employeeId: string = route.params.employeeId;
   const queryClient = useQueryClient();
-  const { data: employee } = useAdminEmployeeDetail(employeeId);
+  const { data: employee, isLoading } = useAdminEmployeeDetail(employeeId);
   const { data: empTeamsData } = useAdminEmployeeTeams(employeeId);
   const { data: allTeamsData } = useAdminTeams({ status: 'ACTIVE', limit: 100 });
   const { data: taskData } = useAdminTasks({ assigneeId: employeeId, limit: 100 });
@@ -91,15 +91,24 @@ export const EmployeeDetailsScreen: React.FC = () => {
     [tasks, employeeId],
   );
 
+  if (isLoading) {
+    return (
+      <View style={styles.root}>
+        <AppHeader title="Employee Details" onBack={() => navigation.goBack()} />
+        <LoadingState rows={4} />
+      </View>
+    );
+  }
+
   if (!employee) {
     return (
       <View style={styles.root}>
         <AppHeader title="Employee Details" onBack={() => navigation.goBack()} />
-        <ErrorState
-          title="Employee not found"
-          message="This employee record could not be loaded."
-          onRetry={() => navigation.goBack()}
-          retryLabel="Go Back"
+        <EmptyState
+          title="Employee unavailable"
+          description="This employee profile could not be loaded right now."
+          actionLabel="Go Back"
+          onAction={() => navigation.goBack()}
         />
       </View>
     );

@@ -12,6 +12,7 @@ interface Props {
   isLoading?: boolean;
   timeZone?: string;
   onPressCalendar: () => void;
+  onPressHub?: () => void;
   onPressSchedule?: () => void;
   onPressMeeting: (meetingId: string) => void;
 }
@@ -22,6 +23,7 @@ export const UpcomingMeetingsCard: React.FC<Props> = ({
   isLoading,
   timeZone,
   onPressCalendar,
+  onPressHub,
   onPressSchedule,
   onPressMeeting,
 }) => {
@@ -67,6 +69,18 @@ export const UpcomingMeetingsCard: React.FC<Props> = ({
             </AppText>
           </Pressable>
 
+          {onPressHub ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Meetings Dashboard"
+              onPress={onPressHub}
+              style={styles.secondaryShortcut}>
+              <AppText variant="caption" color="textPrimary" style={styles.secondaryText}>
+                All Meetings
+              </AppText>
+            </Pressable>
+          ) : null}
+
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="View Meeting Calendar"
@@ -75,6 +89,19 @@ export const UpcomingMeetingsCard: React.FC<Props> = ({
             <Calendar size={14} color={colors.textPrimary} strokeWidth={1.75} />
             <AppText variant="caption" color="textPrimary" style={styles.secondaryText}>
               Meeting Calendar
+            </AppText>
+          </Pressable>
+        </View>
+      ) : role === 'EMPLOYEE' && onPressHub ? (
+        <View style={styles.adminActionRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open My Meetings and Agendas"
+            onPress={onPressHub}
+            style={styles.scheduleShortcut}>
+            <Calendar size={14} color={colors.surface} strokeWidth={2} />
+            <AppText variant="caption" style={styles.scheduleShortcutText}>
+              Meetings & Agendas
             </AppText>
           </Pressable>
         </View>

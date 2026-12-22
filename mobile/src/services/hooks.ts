@@ -17,18 +17,38 @@ import {
   cancelAdminMeeting,
   checkAdminMeetingConflicts,
   CheckMeetingConflictsPayload,
+  closeMeetingSubmissionsEarly,
   completeAdminMeeting,
   createAdminMeeting,
+  createDraftMeeting,
   CreateMeetingPayload,
+  createMyMeetingSubmission,
+  CreateMeetingSubmissionPayload,
+  deleteMyMeetingSubmission,
+  exportAdminMeetingReportCsv,
+  getAdminMeetingReport,
   getMeetingCalendar,
   getMeetingDetails,
+  getMyMeetingDetails,
   listAdminMeetings,
+  listAdminMeetingSubmissions,
   listEmployeeMeetings,
+  ListMeetingSubmissionsParams,
   ListMeetingsParams,
+  listMyMeetings,
+  ListMyMeetingsParams,
+  listMyMeetingSubmissions,
   MeetingCalendarParams,
+  MeetingReportParams,
+  publishAdminMeeting,
+  reopenMeetingSubmissions,
+  reviewMeetingSubmission,
+  ReviewMeetingSubmissionPayload,
   updateAdminMeeting,
   updateAdminMeetingParticipants,
   UpdateMeetingPayload,
+  updateMyMeetingSubmission,
+  UpdateMeetingSubmissionPayload,
 } from './meetingsService';
 import {
   addVoiceNoteMarker,
@@ -140,7 +160,11 @@ import {
   UpdateRecurrencePayload,
 } from './personalTasksService';
 import { reconcilePersonalReminderTriggers } from './personalReminderScheduler';
-import { PersonalReminderOffsetType } from '../types/domain';
+import {
+  PersonalReminderOffsetType,
+  PersonalTaskRecord,
+  PersonalTaskStatus,
+} from '../types/domain';
 import {
   exportAdminOrgAnalyticsCsv,
   exportPersonalAnalyticsCsv,
@@ -680,6 +704,69 @@ export function useReopenPersonalTaskMutation(taskId: string) {
     mutationFn: () => reopenPersonalTask(taskId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['personal'] });
+    },
+  });
+}
+
+export function useTogglePersonalTaskCompletionMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      taskId,
+      complete,
+    }: {
+      taskId: string;
+      complete: boolean;
+    }) => (complete ? completePersonalTask(taskId) : reopenPersonalTask(taskId)),
+    onMutate: async ({ taskId, complete }) => {
+      await qc.cancelQueries({ queryKey: ['personal', 'tasks'] });
+      const previousQueries = qc.getQueriesData<{
+        tasks: PersonalTaskRecord[];
+        meta?: { page: number; limit: number; total: number; hasMore: boolean };
+      }>({
+        queryKey: ['personal', 'tasks'],
+      });
+      const optimisticStatus: PersonalTaskStatus = complete
+        ? 'COMPLETED'
+        : 'NOT_STARTED';
+      const optimisticCompletedAt = complete ? new Date().toISOString() : null;
+
+      qc.setQueriesData<{
+        tasks: PersonalTaskRecord[];
+        meta?: { page: number; limit: number; total: number; hasMore: boolean };
+      }>(
+        { queryKey: ['personal', 'tasks'] },
+        old => {
+          if (!old || !Array.isArray(old.tasks)) {
+            return old;
+          }
+          return {
+            ...old,
+            tasks: old.tasks.map(item =>
+              item.id === taskId
+                ? {
+                    ...item,
+                    status: optimisticStatus,
+                    completedAt: optimisticCompletedAt,
+                  }
+                : item,
+            ),
+          };
+        },
+      );
+
+      return { previousQueries };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousQueries) {
+        for (const [key, data] of context.previousQueries) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['personal'] });
+      reconcilePersonalReminderTriggers().catch(() => {});
     },
   });
 }
@@ -1449,6 +1536,171 @@ export function useCompleteMeetingMutation(meetingId: string) {
     mutationFn: () => completeAdminMeeting(meetingId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+// Meetings Agenda, Submissions, Review & Reports (Prompt 2)
+export function useCreateDraftMeetingMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateMeetingPayload) => createDraftMeeting(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+    },
+  });
+}
+
+export function usePublishMeetingMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (targetMeetingId?: string) =>
+      publishAdminMeeting(targetMeetingId ?? meetingId),
+    onSuccess: (_data, targetMeetingId) => {
+      const id = targetMeetingId ?? meetingId;
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(id) });
+    },
+  });
+}
+
+export function useCloseMeetingSubmissionsMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason?: string | null) =>
+      closeMeetingSubmissionsEarly(meetingId, reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useReopenMeetingSubmissionsMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { reason: string; submissionClosesAt: string }) =>
+      reopenMeetingSubmissions(meetingId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useAdminMeetingSubmissions(
+  meetingId?: string,
+  params: ListMeetingSubmissionsParams = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.adminMeetingSubmissions(meetingId ?? '', { ...params }),
+    queryFn: () => listAdminMeetingSubmissions(meetingId!, params),
+    enabled: Boolean(meetingId) && (options?.enabled ?? true),
+  });
+}
+
+export function useReviewMeetingSubmissionMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      submissionId: string;
+      payload: ReviewMeetingSubmissionPayload;
+    }) => reviewMeetingSubmission(meetingId, input.submissionId, input.payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useAdminMeetingReport(
+  meetingId?: string,
+  params: Omit<MeetingReportParams, 'format'> = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.adminMeetingReport(meetingId ?? '', { ...params }),
+    queryFn: () => getAdminMeetingReport(meetingId!, params),
+    enabled: Boolean(meetingId) && (options?.enabled ?? true),
+  });
+}
+
+export { exportAdminMeetingReportCsv };
+
+export function useMyMeetings(
+  params: ListMyMeetingsParams = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.myMeetings({ ...params }),
+    queryFn: () => listMyMeetings(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useMyMeetingDetail(
+  meetingId?: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.myMeetingDetail(meetingId ?? ''),
+    queryFn: () => getMyMeetingDetails(meetingId!),
+    enabled: Boolean(meetingId) && (options?.enabled ?? true),
+  });
+}
+
+export function useMyMeetingSubmissions(
+  meetingId?: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.myMeetingSubmissions(meetingId ?? ''),
+    queryFn: () => listMyMeetingSubmissions(meetingId!),
+    enabled: Boolean(meetingId) && (options?.enabled ?? true),
+  });
+}
+
+export function useCreateMyMeetingSubmissionMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateMeetingSubmissionPayload) =>
+      createMyMeetingSubmission(meetingId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.myMeetingDetail(meetingId) });
+      qc.invalidateQueries({ queryKey: queryKeys.myMeetingSubmissions(meetingId) });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useUpdateMyMeetingSubmissionMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      submissionId: string;
+      payload: UpdateMeetingSubmissionPayload;
+    }) => updateMyMeetingSubmission(meetingId, input.submissionId, input.payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.myMeetingDetail(meetingId) });
+      qc.invalidateQueries({ queryKey: queryKeys.myMeetingSubmissions(meetingId) });
+      qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
+    },
+  });
+}
+
+export function useDeleteMyMeetingSubmissionMutation(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (submissionId: string) =>
+      deleteMyMeetingSubmission(meetingId, submissionId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.meetingsRoot });
+      qc.invalidateQueries({ queryKey: queryKeys.myMeetingDetail(meetingId) });
+      qc.invalidateQueries({ queryKey: queryKeys.myMeetingSubmissions(meetingId) });
       qc.invalidateQueries({ queryKey: queryKeys.meetingDetail(meetingId) });
     },
   });

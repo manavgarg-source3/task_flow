@@ -5,7 +5,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { AppEnv, parseMeetingReminderOffsetsMinutes } from '../../config/env';
-import { MeetingEmailVariant } from '../notifications/email.templates';
+import { MeetingEmailVariant, MeetingReportSummaryEmailData } from '../notifications/email.templates';
 import { enqueueNotification } from '../notifications/outbox.service';
 
 const APP_TIME_ZONE = 'Asia/Kolkata';
@@ -16,8 +16,10 @@ export interface MeetingNotificationSnapshot {
   organizationId: string;
   title: string;
   description: string | null;
+  objective?: string | null;
   startAt: Date;
   endAt: Date;
+  submissionClosesAt?: Date | null;
   timeZone: string;
   location: string | null;
   externalUrl: string | null;
@@ -35,10 +37,11 @@ export interface ComputedReminderSpec {
   reminderAt: Date;
 }
 
-export function formatMeetingDateLabel(date: Date, _timeZone: string): string {
+export function formatMeetingDateLabel(date: Date, timeZone: string): string {
+  const tz = timeZone && timeZone.trim() ? timeZone : APP_TIME_ZONE;
   try {
     return new Intl.DateTimeFormat('en-IN', {
-      timeZone: APP_TIME_ZONE,
+      timeZone: tz,
       weekday: 'short',
       day: '2-digit',
       month: 'short',
@@ -52,12 +55,13 @@ export function formatMeetingDateLabel(date: Date, _timeZone: string): string {
 export function formatMeetingTimeRangeLabel(
   startAt: Date,
   endAt: Date,
-  _timeZone: string,
+  timeZone: string,
 ): string {
+  const tz = timeZone && timeZone.trim() ? timeZone : APP_TIME_ZONE;
   const fmt = (d: Date) => {
     try {
       return new Intl.DateTimeFormat('en-US', {
-        timeZone: APP_TIME_ZONE,
+        timeZone: tz,
         hour: 'numeric',
         minute: '2-digit',
         hour12: true,
@@ -224,6 +228,26 @@ export async function scheduleMeetingRemindersInTx(
   return res.count;
 }
 
+export function formatMeetingDeadlineLabel(date: Date, timeZone: string): string {
+  const tz = timeZone && timeZone.trim() ? timeZone : APP_TIME_ZONE;
+  try {
+    return (
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: tz,
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }).format(date) + ` (${tz})`
+    );
+  } catch {
+    return date.toISOString();
+  }
+}
+
 function buildMeetingEmailPayload(
   snapshot: MeetingNotificationSnapshot,
   variant: MeetingEmailVariant,
@@ -231,6 +255,8 @@ function buildMeetingEmailPayload(
     previousStartAt?: Date;
     previousEndAt?: Date;
     reminderLeadLabel?: string;
+    reopenReason?: string | null;
+    reportSummary?: MeetingReportSummaryEmailData | null;
   },
 ): Record<string, unknown> {
   const dateLabel = formatMeetingDateLabel(snapshot.startAt, snapshot.timeZone);
@@ -239,18 +265,23 @@ function buildMeetingEmailPayload(
     snapshot.endAt,
     snapshot.timeZone,
   );
+  const submissionDeadlineLabel = snapshot.submissionClosesAt
+    ? formatMeetingDeadlineLabel(snapshot.submissionClosesAt, snapshot.timeZone)
+    : null;
 
   return {
     variant,
     meetingTitle: snapshot.title,
     description: snapshot.description,
+    ...(snapshot.objective ? { objective: snapshot.objective } : {}),
     dateLabel,
     timeRangeLabel,
-    timeZone: APP_TIME_ZONE_LABEL,
+    timeZone: snapshot.timeZone || APP_TIME_ZONE_LABEL,
     location: snapshot.location,
     externalUrl: snapshot.externalUrl,
     organizerName: snapshot.organizerName,
     participantNames: snapshot.participantNames,
+    ...(submissionDeadlineLabel ? { submissionDeadlineLabel } : {}),
     ...(snapshot.cancellationReason
       ? { cancellationReason: snapshot.cancellationReason }
       : {}),
@@ -270,6 +301,8 @@ function buildMeetingEmailPayload(
     ...(extra?.reminderLeadLabel
       ? { reminderLeadLabel: extra.reminderLeadLabel }
       : {}),
+    ...(extra?.reopenReason ? { reopenReason: extra.reopenReason } : {}),
+    ...(extra?.reportSummary ? { reportSummary: extra.reportSummary } : {}),
   };
 }
 
@@ -290,22 +323,43 @@ export async function notifyMeetingCreatedInTx(
     snapshot.timeZone,
   );
   const venue = buildVenueSuffix(snapshot);
+  const deadlineLabel = snapshot.submissionClosesAt
+    ? formatMeetingDeadlineLabel(snapshot.submissionClosesAt, snapshot.timeZone)
+    : null;
 
   const uniqueEmployees = Array.from(
     new Set(snapshot.participantIds.filter(id => id !== snapshot.createdById)),
   );
 
   for (const empId of uniqueEmployees) {
+    const title = deadlineLabel
+      ? `New Meeting Scheduled — ${snapshot.title}`
+      : `Meeting Invitation: ${snapshot.title}`;
+    const body = deadlineLabel
+      ? `You have been invited to ${snapshot.title}. Meeting date: ${dateLabel}, Time: ${timeRange} (IST)${venue}. Agenda submission closes: ${deadlineLabel}. Open TaskFlow to view the meeting and submit your agenda or suggestions.`
+      : `Scheduled for ${dateLabel}, ${timeRange} (IST)${venue}. Open TaskFlow to view details.`;
+
     await enqueueNotification(tx, {
       userId: empId,
       meetingId: snapshot.id,
       type: NotificationType.MEETING_SCHEDULED,
-      title: `Meeting Invitation: ${snapshot.title}`,
-      body: `Scheduled for ${dateLabel}, ${timeRange} (IST)${venue}. Open TaskFlow to view details.`,
+      title,
+      body,
       dedupKey: `meeting_created:${snapshot.id}:v${snapshot.scheduleVersion}`,
       targetScreen: 'MeetingDetails',
       sendEmail: true,
       meetingEmailPayload: buildMeetingEmailPayload(snapshot, 'INVITATION'),
+    });
+  }
+
+  if (uniqueEmployees.length > 0) {
+    await tx.meetingParticipant.updateMany({
+      where: {
+        meetingId: snapshot.id,
+        employeeId: { in: uniqueEmployees },
+        notifiedAt: null,
+      },
+      data: { notifiedAt: new Date() },
     });
   }
 
@@ -492,4 +546,117 @@ export async function notifyMeetingCancelledInTx(
       meetingEmailPayload: buildMeetingEmailPayload(snapshot, 'CANCELLED'),
     });
   }
+}
+
+export async function notifyMeetingSubmissionReminderInTx(
+  tx: Prisma.TransactionClient,
+  snapshot: MeetingNotificationSnapshot,
+  deadlineTag: string,
+): Promise<void> {
+  if (!snapshot.submissionClosesAt) return;
+  const deadlineLabel = formatMeetingDeadlineLabel(
+    snapshot.submissionClosesAt,
+    snapshot.timeZone,
+  );
+  const uniqueEmployees = Array.from(
+    new Set(snapshot.participantIds.filter(id => id !== snapshot.createdById)),
+  );
+
+  for (const empId of uniqueEmployees) {
+    await enqueueNotification(tx, {
+      userId: empId,
+      meetingId: snapshot.id,
+      type: NotificationType.MEETING_SUBMISSION_REMINDER,
+      title: `Agenda Submission Reminder — ${snapshot.title}`,
+      body: `Reminder: The agenda submission window for "${snapshot.title}" closes on ${deadlineLabel}. Open TaskFlow to submit your agenda items or suggestions.`,
+      dedupKey: `meeting_submission_reminder:${snapshot.id}:${deadlineTag}`,
+      targetScreen: 'MeetingDetails',
+      sendEmail: true,
+      isDeadlineEvent: true,
+      meetingEmailPayload: buildMeetingEmailPayload(
+        snapshot,
+        'SUBMISSION_REMINDER',
+      ),
+    });
+  }
+}
+
+export async function notifyMeetingSubmissionsClosedInTx(
+  tx: Prisma.TransactionClient,
+  snapshot: MeetingNotificationSnapshot,
+  closureTag: string,
+): Promise<void> {
+  const uniqueEmployees = Array.from(
+    new Set(snapshot.participantIds.filter(id => id !== snapshot.createdById)),
+  );
+
+  for (const empId of uniqueEmployees) {
+    await enqueueNotification(tx, {
+      userId: empId,
+      meetingId: snapshot.id,
+      type: NotificationType.MEETING_SUBMISSION_CLOSED,
+      title: `Agenda Submissions Closed — ${snapshot.title}`,
+      body: `The agenda submission window for ${snapshot.title} is now closed. Your submitted agenda and suggestions have been recorded.`,
+      dedupKey: `meeting_submissions_closed:${snapshot.id}:${closureTag}`,
+      targetScreen: 'MeetingDetails',
+      sendEmail: true,
+      meetingEmailPayload: buildMeetingEmailPayload(
+        snapshot,
+        'SUBMISSION_CLOSED',
+      ),
+    });
+  }
+}
+
+export async function notifyMeetingSubmissionsReopenedInTx(
+  tx: Prisma.TransactionClient,
+  snapshot: MeetingNotificationSnapshot,
+  reopenTag: string,
+  reason: string,
+): Promise<void> {
+  const deadlineLabel = snapshot.submissionClosesAt
+    ? formatMeetingDeadlineLabel(snapshot.submissionClosesAt, snapshot.timeZone)
+    : 'the updated deadline';
+  const uniqueEmployees = Array.from(
+    new Set(snapshot.participantIds.filter(id => id !== snapshot.createdById)),
+  );
+
+  for (const empId of uniqueEmployees) {
+    await enqueueNotification(tx, {
+      userId: empId,
+      meetingId: snapshot.id,
+      type: NotificationType.MEETING_SUBMISSION_REOPENED,
+      title: `Agenda Submissions Reopened — ${snapshot.title}`,
+      body: `The agenda submission window for "${snapshot.title}" has been reopened until ${deadlineLabel}. Reason: ${reason}`,
+      dedupKey: `meeting_submissions_reopened:${snapshot.id}:${reopenTag}`,
+      targetScreen: 'MeetingDetails',
+      sendEmail: true,
+      meetingEmailPayload: buildMeetingEmailPayload(
+        snapshot,
+        'SUBMISSION_REOPENED',
+        { reopenReason: reason },
+      ),
+    });
+  }
+}
+
+export async function notifyMeetingReportReadyInTx(
+  tx: Prisma.TransactionClient,
+  snapshot: MeetingNotificationSnapshot,
+  reportSummary: MeetingReportSummaryEmailData,
+  reportTag: string,
+): Promise<void> {
+  await enqueueNotification(tx, {
+    userId: snapshot.createdById,
+    meetingId: snapshot.id,
+    type: NotificationType.MEETING_REPORT_READY,
+    title: `Meeting Agenda Report Ready — ${snapshot.title}`,
+    body: `Agenda submissions for "${snapshot.title}" are closed. ${reportSummary.totalSubmissions} submission(s) from ${reportSummary.submittedEmployees}/${reportSummary.totalInvited} invited participant(s) are ready in TaskFlow.`,
+    dedupKey: `meeting_report_ready:${snapshot.id}:${reportTag}`,
+    targetScreen: 'MeetingReport',
+    sendEmail: true,
+    meetingEmailPayload: buildMeetingEmailPayload(snapshot, 'REPORT_READY', {
+      reportSummary,
+    }),
+  });
 }

@@ -172,9 +172,11 @@ export const EmployeeListScreen: React.FC = () => {
             <View style={styles.teamsBannerIcon}>
               <Layers size={18} color={colors.accentPrimary} strokeWidth={1.75} />
             </View>
-            <View>
-              <AppText variant="bodyMedium">Team Management</AppText>
-              <AppText variant="caption" color="textSecondary">
+            <View style={styles.teamsBannerText}>
+              <AppText variant="bodyMedium" numberOfLines={1}>
+                Team Management
+              </AppText>
+              <AppText variant="caption" color="textSecondary" numberOfLines={1}>
                 {activeTeamsCount} active {activeTeamsCount === 1 ? 'team' : 'teams'} · Leads & memberships
               </AppText>
             </View>
@@ -380,7 +382,14 @@ const styles = StyleSheet.create({
   teamsBannerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    minWidth: 0,
+    marginRight: spacing.xs,
     gap: spacing.sm,
+  },
+  teamsBannerText: {
+    flex: 1,
+    minWidth: 0,
   },
   teamsBannerIcon: {
     width: 36,
@@ -390,7 +399,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xxs + 2 },
   leadMiniBadge: {
     flexDirection: 'row',
     alignItems: 'center',

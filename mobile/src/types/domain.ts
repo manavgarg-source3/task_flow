@@ -552,6 +552,11 @@ export interface NotificationRecord {
     | 'MEETING_REMINDER'
     | 'MEETING_INVITATION_UPDATED'
     | 'MEETING_PARTICIPANT_REMOVED'
+    | 'MEETING_SUBMISSION_OPENED'
+    | 'MEETING_SUBMISSION_REMINDER'
+    | 'MEETING_SUBMISSION_CLOSED'
+    | 'MEETING_SUBMISSION_REOPENED'
+    | 'MEETING_REPORT_READY'
     | 'TEAM_MEMBER_ADDED'
     | 'TEAM_MEMBER_REMOVED'
     | 'TEAM_LEAD_APPOINTED'
@@ -1216,7 +1221,14 @@ export interface AvailabilityRealtimeEventPayload {
 // Meetings Management, Scheduling & Calendar Foundation (Prompt 1)
 // ============================================================================
 
-export type MeetingStatus = 'SCHEDULED' | 'CANCELLED' | 'COMPLETED';
+export type MeetingStatus = 'DRAFT' | 'SCHEDULED' | 'CANCELLED' | 'COMPLETED';
+export type MeetingSubmissionStatus = 'NOT_OPEN' | 'OPEN' | 'CLOSED';
+export type MeetingSubmissionType = 'AGENDA' | 'SUGGESTION' | 'DISCUSSION_POINT';
+export type MeetingSubmissionReviewStatus =
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'SHORTLISTED'
+  | 'NOT_SELECTED';
 export type MeetingParticipantStatus = 'INVITED';
 
 export interface MeetingUserSummary {
@@ -1231,8 +1243,77 @@ export interface MeetingParticipantItem {
   id: string;
   employeeId: string;
   status: MeetingParticipantStatus;
+  notifiedAt?: string | null;
   addedAt: string;
-  employee: MeetingUserSummary;
+  employee: {
+    id: string;
+    fullName: string;
+    email?: string;
+    jobTitle: string | null;
+    isActive: boolean;
+  };
+}
+
+export interface MeetingSubmissionSummary {
+  totalInvited: number;
+  submittedEmployees: number;
+  notSubmittedEmployees: number;
+  totalSubmissions: number;
+  agendaCount: number;
+  suggestionCount: number;
+  discussionPointCount: number;
+}
+
+export interface MeetingAttachmentRef {
+  url: string;
+  label?: string | null;
+  domain?: string;
+}
+
+export interface MeetingSubmissionReviewHistoryItem {
+  id: string;
+  previousStatus: MeetingSubmissionReviewStatus;
+  newStatus: MeetingSubmissionReviewStatus;
+  remarks: string | null;
+  reviewedBy: {
+    id: string;
+    fullName: string;
+  };
+  createdAt: string;
+}
+
+export interface MeetingSubmissionItem {
+  id: string;
+  meetingId: string;
+  employeeId: string;
+  employee: {
+    id: string;
+    fullName: string;
+    jobTitle: string | null;
+    employeeCode?: string;
+    isActive: boolean;
+    departments: Array<{
+      id: string;
+      name: string;
+      isPrimary: boolean;
+    }>;
+  };
+  submissionType: MeetingSubmissionType;
+  title: string;
+  description: string;
+  category: string | null;
+  attachments: MeetingAttachmentRef[];
+  reviewStatus: MeetingSubmissionReviewStatus;
+  reviewRemarks: string | null;
+  reviewedBy: {
+    id: string;
+    fullName: string;
+  } | null;
+  reviewedAt: string | null;
+  submittedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  reviewHistory?: MeetingSubmissionReviewHistoryItem[];
 }
 
 export interface MeetingItem {
@@ -1240,26 +1321,108 @@ export interface MeetingItem {
   organizationId: string;
   title: string;
   description: string | null;
+  objective?: string | null;
+  departmentId?: string | null;
+  department?: {
+    id: string;
+    name: string;
+    status: string;
+  } | null;
   startAt: string;
   endAt: string;
+  submissionOpensAt?: string | null;
+  submissionClosesAt?: string | null;
   timeZone: string;
   dateKey: string;
   location: string | null;
   externalUrl: string | null;
+  meetingLink?: string | null;
   status: MeetingStatus;
+  meetingStatus?: MeetingStatus;
+  submissionStatus?: MeetingSubmissionStatus;
+  scheduleVersion?: number;
   isInProgress: boolean;
   isPast: boolean;
+  organizerId?: string;
+  organizer?: MeetingUserSummary;
   createdById: string;
   createdBy: MeetingUserSummary;
+  publishedAt?: string | null;
+  publishedBy?: MeetingUserSummary | null;
+  closedAt?: string | null;
+  closedBy?: MeetingUserSummary | null;
+  closureReason?: string | null;
+  reportGeneratedAt?: string | null;
   cancelledAt: string | null;
   cancelledBy: MeetingUserSummary | null;
   cancellationReason: string | null;
   completedAt: string | null;
   completedBy: MeetingUserSummary | null;
+  submissionCount?: number;
+  mySubmissionCount?: number;
   participantCount: number;
   participants: MeetingParticipantItem[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MeetingReportParticipantProfile {
+  employeeId: string;
+  fullName: string;
+  jobTitle: string | null;
+  employeeCode: string;
+  isActive: boolean;
+  departments: Array<{
+    id: string;
+    name: string;
+    isPrimary: boolean;
+  }>;
+}
+
+export interface MeetingConsolidatedReport {
+  meeting: {
+    id: string;
+    title: string;
+    objective: string | null;
+    description: string | null;
+    department: { id: string; name: string } | null;
+    location: string | null;
+    externalUrl: string | null;
+    meetingLink: string | null;
+    startAt: string;
+    endAt: string;
+    submissionOpensAt: string | null;
+    submissionClosesAt: string | null;
+    timeZone: string;
+    status: MeetingStatus;
+    submissionStatus: MeetingSubmissionStatus;
+    publishedAt: string | null;
+    closedAt: string | null;
+    closedBy: { id: string; fullName: string } | null;
+    closureReason: string | null;
+    reportGeneratedAt: string | null;
+    organizer: MeetingUserSummary;
+  };
+  summary: {
+    totalInvitedParticipants: number;
+    employeesSubmittedCount: number;
+    employeesNotSubmittedCount: number;
+    totalSubmissions: number;
+    countsByType: {
+      AGENDA: number;
+      SUGGESTION: number;
+      DISCUSSION_POINT: number;
+    };
+    countsByReviewStatus: {
+      SUBMITTED: number;
+      UNDER_REVIEW: number;
+      SHORTLISTED: number;
+      NOT_SELECTED: number;
+    };
+    submittedEmployees: MeetingReportParticipantProfile[];
+    notSubmittedEmployees: MeetingReportParticipantProfile[];
+  };
+  submissions: MeetingSubmissionItem[];
 }
 
 export interface MeetingDayMarker {

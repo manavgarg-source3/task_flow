@@ -69,7 +69,8 @@ export const StatusPill: React.FC<StatusPillProps> = ({ status }) => {
 
 const styles = StyleSheet.create({
   pill: {
-    height: 24,
+    minHeight: 24,
+    paddingVertical: 2,
     paddingHorizontal: spacing.xs + 2,
     borderRadius: radius.full,
     borderWidth: 1,

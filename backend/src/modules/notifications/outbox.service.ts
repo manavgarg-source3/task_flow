@@ -14,7 +14,7 @@ export interface EnqueueNotificationInput {
   taskTitle?: string;
   teamLeadName?: string;
   teamMembers?: string[];
-  targetScreen?: 'TaskDetails' | 'SubmissionReview' | 'MeetingDetails';
+  targetScreen?: 'TaskDetails' | 'SubmissionReview' | 'MeetingDetails' | 'MeetingReport';
   sendEmail?: boolean;
   isDeadlineEvent?: boolean;
   meetingEmailPayload?: Record<string, unknown>;
@@ -35,6 +35,11 @@ const EMAIL_ELIGIBLE_TYPES = new Set<NotificationType>([
   'MEETING_REMINDER',
   'MEETING_INVITATION_UPDATED',
   'MEETING_PARTICIPANT_REMOVED',
+  'MEETING_SUBMISSION_OPENED',
+  'MEETING_SUBMISSION_REMINDER',
+  'MEETING_SUBMISSION_CLOSED',
+  'MEETING_SUBMISSION_REOPENED',
+  'MEETING_REPORT_READY',
 ]);
 
 export async function enqueueNotification(

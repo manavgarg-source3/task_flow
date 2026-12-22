@@ -17,8 +17,9 @@ import {
   AppText,
   Avatar,
   ConfirmModal,
-  ErrorState,
+  EmptyState,
   LinkCard,
+  LoadingState,
   PriorityPill,
   StatusPill,
   SubmissionVersionCard,
@@ -48,7 +49,7 @@ export const AdminTaskDetailsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
 
   const taskId: string = route.params.taskId;
-  const { data: task } = useAdminTaskDetail(taskId);
+  const { data: task, isLoading } = useAdminTaskDetail(taskId);
   const { data: empData } = useAdminEmployees({ isActive: true, limit: 100 });
   const reassignMutation = useReassignTaskMutation(taskId);
   const cancelMutation = useCancelTaskMutation(taskId);
@@ -74,15 +75,24 @@ export const AdminTaskDetailsScreen: React.FC = () => {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  if (isLoading) {
+    return (
+      <View style={styles.root}>
+        <AppHeader title="Task Details" onBack={() => navigation.goBack()} />
+        <LoadingState rows={4} />
+      </View>
+    );
+  }
+
   if (!task) {
     return (
       <View style={styles.root}>
         <AppHeader title="Task Details" onBack={() => navigation.goBack()} />
-        <ErrorState
-          title="Task not found"
-          message="This task may have been removed."
-          onRetry={() => navigation.goBack()}
-          retryLabel="Go Back"
+        <EmptyState
+          title="Task unavailable"
+          description="This task may have been removed or is no longer active."
+          actionLabel="Go Back"
+          onAction={() => navigation.goBack()}
         />
       </View>
     );
@@ -429,25 +439,27 @@ export const AdminTaskDetailsScreen: React.FC = () => {
             <AppText variant="caption" color="textSecondary" style={styles.sheetSub}>
               If the task is In Progress or Rejected, status resets to Not Started for the new assignee.
             </AppText>
-            {activeEmployees.map(emp => (
-              <Pressable
-                key={emp.id}
-                onPress={() => {
-                  if (!reassignMutation.isPending) {
-                    reassignMutation.mutate(emp.id);
-                  }
-                  setReassignOpen(false);
-                }}
-                style={styles.empRow}>
-                <Avatar name={emp.fullName} size={36} tone="sand" />
-                <View style={styles.empInfo}>
-                  <AppText variant="bodyMedium">{emp.fullName}</AppText>
-                  <AppText variant="caption" color="textSecondary">
+            <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+              {activeEmployees.map(emp => (
+                <Pressable
+                  key={emp.id}
+                  onPress={() => {
+                    if (!reassignMutation.isPending) {
+                      reassignMutation.mutate(emp.id);
+                    }
+                    setReassignOpen(false);
+                  }}
+                  style={styles.empRow}>
+                  <Avatar name={emp.fullName} size={36} tone="sand" />
+                  <View style={styles.empInfo}>
+                    <AppText variant="bodyMedium">{emp.fullName}</AppText>
+                    <AppText variant="caption" color="textSecondary">
                     {emp.jobTitle}
                   </AppText>
                 </View>
-              </Pressable>
-            ))}
+                </Pressable>
+              ))}
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -552,6 +564,10 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     padding: spacing.lg,
+    maxHeight: '75%',
+  },
+  sheetScroll: {
+    maxHeight: 340,
   },
   sheetHandle: {
     width: 36,

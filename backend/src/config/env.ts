@@ -46,10 +46,12 @@ const envSchema = z.object({
   PERSONAL_RECURRENCE_HORIZON_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   PERSONAL_REMINDER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
 
-  // Meetings Management Reminder Worker Scheduling
+  // Meetings Management Reminder & Submission Window Worker Scheduling
   MEETING_REMINDER_OFFSETS_MINUTES: z.string().trim().min(1).default('1440,30'),
   MEETING_REMINDER_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
   MEETING_REMINDER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+  MEETING_SUBMISSION_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
+  MEETING_SUBMISSION_REMINDER_MINUTES: z.coerce.number().int().min(5).max(10080).default(120),
 
   // Monthly Productivity Report Scheduling
   MONTHLY_REPORT_CRON_INTERVAL_MS: z.coerce.number().int().min(5000).default(3600000),

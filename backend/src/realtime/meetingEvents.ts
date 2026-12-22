@@ -3,9 +3,12 @@ import { MeetingStatus } from '@prisma/client';
 
 export type MeetingRealtimeEventName =
   | 'meeting:created'
+  | 'meeting:published'
   | 'meeting:updated'
   | 'meeting:cancelled'
-  | 'meeting:completed';
+  | 'meeting:completed'
+  | 'meeting:submissions_closed'
+  | 'meeting:submissions_reopened';
 
 export interface MeetingRealtimeEventPayload {
   eventId: string;

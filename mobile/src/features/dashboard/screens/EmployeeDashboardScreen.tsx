@@ -1,12 +1,23 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { AlertCircle, BarChart3, BellOff, BellRing, ChevronRight, MessageSquare } from 'lucide-react-native';
+import {
+  AlertCircle,
+  BarChart3,
+  BellOff,
+  BellRing,
+  CheckSquare,
+  ChevronRight,
+  ListChecks,
+  MessageSquare,
+  Mic,
+} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '../../../app/store';
 import {
   AppCard,
   AppText,
+  Avatar,
   EmptyState,
   PriorityPill,
   StatusPill,
@@ -23,10 +34,15 @@ import { UpcomingMeetingsCard } from '../../meetings/components/UpcomingMeetings
 import { useChatUnreadSummary } from '../../chat/hooks/useChatQueries';
 import { formatUnreadBadge } from '../../chat/utils/chatHelpers';
 import { PersonalProductivityCard } from '../../personal/components/PersonalProductivityCard';
-import { VoiceNotesQuickCard } from '../../voiceNotes/components/VoiceNotesQuickCard';
 import { recoverInterruptedDrafts } from '../../voiceNotes/engine/VoiceAudioEngine';
 import { useNotificationPermissionStatus } from '../../../services/useNotificationPermission';
-import { colors, radius, spacing, touchTarget } from '../../../theme';
+import {
+  colors,
+  fontFamilies,
+  radius,
+  spacing,
+  touchTarget,
+} from '../../../theme';
 import {
   computeIsOverdue,
   formatShortDateTime,
@@ -60,12 +76,14 @@ export const EmployeeDashboardScreen: React.FC = () => {
   );
 
   const chatUnreadBadge = formatUnreadBadge(chatUnreadData?.totalUnreadCount ?? 0);
-  const { permissionDenied, requestOrOpenSettings } = useNotificationPermissionStatus();
+  const { permissionDenied, requestOrOpenSettings } =
+    useNotificationPermissionStatus();
 
   const activePendingBuzzer = useMemo(
     () =>
       (pendingBuzzerData?.buzzerCalls ?? []).find(
-        c => c.status === 'PENDING' && new Date(c.expiresAt).getTime() > Date.now(),
+        c =>
+          c.status === 'PENDING' && new Date(c.expiresAt).getTime() > Date.now(),
       ),
     [pendingBuzzerData?.buzzerCalls],
   );
@@ -111,23 +129,32 @@ export const EmployeeDashboardScreen: React.FC = () => {
   }, [myTasks]);
 
   const hasAttention = metrics.rejected > 0 || metrics.overdue > 0;
+  const voiceCount = voiceNotesData?.meta?.total ?? 0;
+  const todayPreview = todayTasks.slice(0, 3);
+  const upcomingPreview = upcomingTasks.slice(0, 3);
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={[
         styles.content,
-        { paddingTop: Math.max(insets.top, spacing.md) + spacing.sm },
+        {
+          paddingTop: Math.max(insets.top, spacing.md) + spacing.xs,
+          paddingBottom: Math.max(insets.bottom, spacing.md) + spacing.lg,
+        },
       ]}>
-      {/* Warm Greeting Header */}
+      {/* 1. Compact Header */}
       <View style={styles.headerRow}>
-        <View style={styles.headerText}>
-          <AppText variant="caption" color="accentPrimary" numberOfLines={1}>
-            CAD · Computer Application Division
-          </AppText>
-          <AppText variant="display" numberOfLines={1}>
-            Hello, {employeeName.split(' ')[0]}
-          </AppText>
+        <View style={styles.headerIdentity}>
+          <Avatar name={employeeName} size={40} tone="sand" />
+          <View style={styles.headerText}>
+            <AppText variant="micro" color="accentPrimary" numberOfLines={1}>
+              CAD · Computer Application Division
+            </AppText>
+            <AppText variant="h1" numberOfLines={1}>
+              Hello, {employeeName.split(' ')[0]}
+            </AppText>
+          </View>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -138,7 +165,11 @@ export const EmployeeDashboardScreen: React.FC = () => {
           }
           onPress={() => navigation.navigate('ChatInbox')}
           style={styles.iconButton}>
-          <MessageSquare size={19} color={colors.textPrimary} strokeWidth={1.75} />
+          <MessageSquare
+            size={19}
+            color={colors.textPrimary}
+            strokeWidth={1.75}
+          />
           {chatUnreadBadge ? (
             <View style={styles.chatUnreadPill}>
               <AppText variant="micro" style={styles.chatUnreadText}>
@@ -149,29 +180,38 @@ export const EmployeeDashboardScreen: React.FC = () => {
         </Pressable>
       </View>
 
-      {/* Active Office Buzzer Shortcut */}
+      {/* 2. Urgent Banners */}
       {activePendingBuzzer ? (
         <AppCard
           variant="sand"
           onPress={() =>
-            navigation.navigate('BuzzerCall', { buzzerId: activePendingBuzzer.id })
+            navigation.navigate('BuzzerCall', {
+              buzzerId: activePendingBuzzer.id,
+            })
           }
           accessibilityLabel="Open pending office buzzer call"
           style={styles.buzzerBanner}>
           <View style={styles.attentionLeft}>
-            <BellRing size={18} color={colors.accentPrimary} strokeWidth={1.75} />
+            <BellRing
+              size={18}
+              color={colors.accentPrimary}
+              strokeWidth={1.75}
+            />
             <View style={styles.attentionText}>
               <AppText variant="bodyMedium">Your manager is calling you</AppText>
-              <AppText variant="caption" color="textSecondary">
+              <AppText variant="caption" color="textSecondary" numberOfLines={2}>
                 {activePendingBuzzer.sender.fullName} · Tap to respond “I’m Coming”
               </AppText>
             </View>
           </View>
-          <ChevronRight size={18} color={colors.textSecondary} strokeWidth={1.75} />
+          <ChevronRight
+            size={18}
+            color={colors.textSecondary}
+            strokeWidth={1.75}
+          />
         </AppCard>
       ) : null}
 
-      {/* Permission Disabled Explanation */}
       {permissionDenied ? (
         <AppCard
           variant="surface"
@@ -182,16 +222,19 @@ export const EmployeeDashboardScreen: React.FC = () => {
             <BellOff size={18} color={colors.warning} strokeWidth={1.75} />
             <View style={styles.attentionText}>
               <AppText variant="bodyMedium">Notifications disabled</AppText>
-              <AppText variant="caption" color="textSecondary">
-                Tap to allow alerts so office buzzer calls reach you in the background.
+              <AppText variant="caption" color="textSecondary" numberOfLines={2}>
+                Tap to allow alerts for buzzer calls and meeting invites.
               </AppText>
             </View>
           </View>
-          <ChevronRight size={18} color={colors.textSecondary} strokeWidth={1.75} />
+          <ChevronRight
+            size={18}
+            color={colors.textSecondary}
+            strokeWidth={1.75}
+          />
         </AppCard>
       ) : null}
 
-      {/* Conditional Action Required Banner */}
       {hasAttention ? (
         <AppCard
           variant="surface"
@@ -206,16 +249,20 @@ export const EmployeeDashboardScreen: React.FC = () => {
             <AlertCircle size={18} color={colors.error} strokeWidth={1.75} />
             <View style={styles.attentionText}>
               <AppText variant="bodyMedium">Action required</AppText>
-              <AppText variant="caption" color="textSecondary">
+              <AppText variant="caption" color="textSecondary" numberOfLines={2}>
                 {metrics.rejected} revision requested · {metrics.overdue} overdue
               </AppText>
             </View>
           </View>
-          <ChevronRight size={18} color={colors.textSecondary} strokeWidth={1.75} />
+          <ChevronRight
+            size={18}
+            color={colors.textSecondary}
+            strokeWidth={1.75}
+          />
         </AppCard>
       ) : null}
 
-      {/* Compact Personal Summary Strip */}
+      {/* 3. Summary Strip & Quick Shortcuts */}
       <View style={styles.summaryStrip}>
         <Pressable
           style={styles.summaryItem}
@@ -223,20 +270,24 @@ export const EmployeeDashboardScreen: React.FC = () => {
           <AppText variant="h2" tabularNums>
             {metrics.total}
           </AppText>
-          <AppText variant="micro" color="textSecondary">
+          <AppText variant="micro" color="textSecondary" numberOfLines={1}>
             Total
           </AppText>
         </Pressable>
+        <View style={styles.summaryDivider} />
         <Pressable
           style={styles.summaryItem}
-          onPress={() => navigation.navigate('MyTasks', { initialFilter: 'TODAY' })}>
+          onPress={() =>
+            navigation.navigate('MyTasks', { initialFilter: 'TODAY' })
+          }>
           <AppText variant="h2" color="accentPrimary" tabularNums>
             {metrics.inProgress}
           </AppText>
-          <AppText variant="micro" color="textSecondary">
+          <AppText variant="micro" color="textSecondary" numberOfLines={1}>
             Active
           </AppText>
         </Pressable>
+        <View style={styles.summaryDivider} />
         <Pressable
           style={styles.summaryItem}
           onPress={() =>
@@ -245,10 +296,11 @@ export const EmployeeDashboardScreen: React.FC = () => {
           <AppText variant="h2" color="accentSage" tabularNums>
             {metrics.awaitingApproval}
           </AppText>
-          <AppText variant="micro" color="textSecondary">
+          <AppText variant="micro" color="textSecondary" numberOfLines={1}>
             Submitted
           </AppText>
         </Pressable>
+        <View style={styles.summaryDivider} />
         <Pressable
           style={styles.summaryItem}
           onPress={() =>
@@ -257,62 +309,66 @@ export const EmployeeDashboardScreen: React.FC = () => {
           <AppText variant="h2" color="success" tabularNums>
             {metrics.completed}
           </AppText>
-          <AppText variant="micro" color="textSecondary">
+          <AppText variant="micro" color="textSecondary" numberOfLines={1}>
             Done
           </AppText>
         </Pressable>
       </View>
 
-      {/* Employee Work Availability & Break Control */}
+      <View style={styles.quickActionsBar}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('MyDay')}
+          style={({ pressed }) => [
+            styles.quickActionPill,
+            styles.quickActionPrimary,
+            pressed && styles.quickActionPrimaryPressed,
+          ]}>
+          <CheckSquare size={15} color={colors.surface} strokeWidth={2} />
+          <AppText variant="caption" color="surface" numberOfLines={1}>
+            My Day Checklist
+          </AppText>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            navigation.navigate('MyTasks', { initialFilter: 'TODAY' })
+          }
+          style={({ pressed }) => [
+            styles.quickActionPill,
+            pressed && styles.quickActionPillPressed,
+          ]}>
+          <ListChecks
+            size={15}
+            color={colors.accentPrimary}
+            strokeWidth={1.75}
+          />
+          <AppText variant="caption" color="textPrimary" numberOfLines={1}>
+            Today’s Org Tasks
+          </AppText>
+        </Pressable>
+      </View>
+
+      {/* 4. Availability */}
       <EmployeeAvailabilityCard
         onOpenHistory={() => navigation.navigate('EmployeeBreakHistory')}
       />
 
-      {/* Upcoming Meetings & Calendar */}
+      {/* 5. Upcoming Meetings */}
       <UpcomingMeetingsCard
         role="EMPLOYEE"
         meetings={meetingsData?.meetings ?? []}
         isLoading={meetingsLoading}
         timeZone={meetingsData?.meta?.timeZone}
         onPressCalendar={() => navigation.navigate('MeetingCalendar')}
+        onPressHub={() => navigation.navigate('EmployeeMeetings')}
         onPressMeeting={meetingId =>
           navigation.navigate('MeetingDetails', { meetingId })
         }
       />
 
-      {/* Voice Notes Quick Entry */}
-      <VoiceNotesQuickCard
-        savedCount={voiceNotesData?.meta?.total ?? 0}
-        pendingLocalCount={pendingVoiceDraftsCount}
-        onPressRecord={() => navigation.navigate('VoiceRecorder')}
-        onPressLibrary={() => navigation.navigate('VoiceNotesLibrary')}
-      />
-
-      {/* Personal Productivity Summary (Strictly separate from Organization Tasks) */}
-      <PersonalProductivityCard
-        onOpenOverview={() => navigation.navigate('PersonalProductivity')}
-        onQuickAdd={() => navigation.navigate('PersonalTaskForm')}
-      />
-
-      {/* Employee Organization Performance Entry (Separate Domain) */}
-      <AppCard
-        variant="sand"
-        onPress={() => navigation.navigate('EmployeeOrgAnalytics')}
-        accessibilityLabel="Open My Organization Performance Analytics"
-        style={styles.permissionBanner}>
-        <View style={styles.attentionLeft}>
-          <BarChart3 size={18} color={colors.accentPrimary} strokeWidth={1.75} />
-          <View style={styles.attentionText}>
-            <AppText variant="bodyMedium">My Organization Performance</AppText>
-            <AppText variant="caption" color="textSecondary">
-              Assigned tasks, on-time submissions & approval trends
-            </AppText>
-          </View>
-        </View>
-        <ChevronRight size={18} color={colors.textSecondary} strokeWidth={1.75} />
-      </AppCard>
-
-      {/* Today's Tasks */}
+      {/* 6. Today's Organization Tasks Preview */}
       <View style={styles.sectionHeader}>
         <AppText variant="h2">Today’s Organization Tasks</AppText>
         <Pressable
@@ -325,7 +381,7 @@ export const EmployeeDashboardScreen: React.FC = () => {
         </Pressable>
       </View>
 
-      {todayTasks.length === 0 ? (
+      {todayPreview.length === 0 ? (
         <EmptyState
           title="No tasks due today"
           description="Enjoy the breathing room or check Upcoming Deadlines."
@@ -336,7 +392,7 @@ export const EmployeeDashboardScreen: React.FC = () => {
         />
       ) : (
         <View style={styles.taskStack}>
-          {todayTasks.map(task => (
+          {todayPreview.map(task => (
             <TaskCard
               key={task.id}
               task={task}
@@ -349,7 +405,7 @@ export const EmployeeDashboardScreen: React.FC = () => {
         </View>
       )}
 
-      {/* Upcoming Deadlines */}
+      {/* 7. Upcoming Deadlines */}
       <View style={styles.sectionHeader}>
         <AppText variant="h2">Upcoming Deadlines</AppText>
         <Pressable
@@ -363,12 +419,15 @@ export const EmployeeDashboardScreen: React.FC = () => {
       </View>
 
       <View style={styles.upcomingList}>
-        {upcomingTasks.length === 0 ? (
-          <AppText variant="caption" color="textSecondary" style={styles.emptyUpcoming}>
+        {upcomingPreview.length === 0 ? (
+          <AppText
+            variant="caption"
+            color="textSecondary"
+            style={styles.emptyUpcoming}>
             No upcoming deadlines scheduled.
           </AppText>
         ) : (
-          upcomingTasks.map(task => (
+          upcomingPreview.map(task => (
             <Pressable
               key={task.id}
               onPress={() =>
@@ -382,7 +441,7 @@ export const EmployeeDashboardScreen: React.FC = () => {
                 <AppText variant="bodyMedium" numberOfLines={1}>
                   {task.title}
                 </AppText>
-                <AppText variant="caption" color="textSecondary">
+                <AppText variant="caption" color="textSecondary" numberOfLines={1}>
                   Due {formatShortDateTime(task.deadlineIso)}
                 </AppText>
               </View>
@@ -394,6 +453,58 @@ export const EmployeeDashboardScreen: React.FC = () => {
           ))
         )}
       </View>
+
+      {/* 8. Compact Tools Row: Voice Notes & My Org Performance */}
+      <View style={[styles.sectionHeader, styles.toolsHeader]}>
+        <AppText variant="h2">Tools & Performance</AppText>
+      </View>
+      <View style={styles.toolsGrid}>
+        <AppCard
+          variant="surface"
+          onPress={() => navigation.navigate('VoiceNotesLibrary')}
+          accessibilityLabel="Open Voice Notes Library"
+          style={styles.toolCard}>
+          <View style={styles.toolIcon}>
+            <Mic size={18} color={colors.accentPrimary} strokeWidth={1.75} />
+          </View>
+          <AppText variant="bodyMedium" numberOfLines={1}>
+            Voice Notes
+          </AppText>
+          <AppText variant="micro" color="textSecondary" numberOfLines={2}>
+            {voiceCount} saved
+            {pendingVoiceDraftsCount > 0
+              ? ` · ${pendingVoiceDraftsCount} unsynced`
+              : ''}
+          </AppText>
+        </AppCard>
+
+        <AppCard
+          variant="sand"
+          onPress={() => navigation.navigate('EmployeeOrgAnalytics')}
+          accessibilityLabel="Open My Organization Performance Analytics"
+          style={styles.toolCard}>
+          <View style={styles.toolIcon}>
+            <BarChart3
+              size={18}
+              color={colors.accentPrimary}
+              strokeWidth={1.75}
+            />
+          </View>
+          <AppText variant="bodyMedium" numberOfLines={1}>
+            My Performance
+          </AppText>
+          <AppText variant="micro" color="textSecondary" numberOfLines={2}>
+            On-time & approval trends
+          </AppText>
+        </AppCard>
+      </View>
+
+      {/* 9. Private Personal Productivity */}
+      <PersonalProductivityCard
+        onOpenOverview={() => navigation.navigate('PersonalProductivity')}
+        onQuickAdd={() => navigation.navigate('PersonalTaskForm')}
+        onOpenMyDay={() => navigation.navigate('MyDay')}
+      />
     </ScrollView>
   );
 };
@@ -404,18 +515,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgPrimary,
   },
   content: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxl,
+    paddingHorizontal: spacing.md,
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  headerIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    minWidth: 0,
+    marginRight: spacing.xs,
   },
   headerText: {
     flex: 1,
-    marginRight: spacing.sm,
+    minWidth: 0,
+    marginLeft: spacing.sm,
   },
   iconButton: {
     width: touchTarget.minHeight,
@@ -435,14 +553,14 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: radius.full,
     backgroundColor: colors.accentPrimary,
-    paddingHorizontal: 4,
+    paddingHorizontal: spacing.xxs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chatUnreadText: {
     color: colors.surface,
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 11,
+    fontFamily: fontFamilies.bold,
   },
   attentionBanner: {
     borderColor: colors.statusRejectedBorder,
@@ -450,41 +568,79 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   buzzerBanner: {
     borderColor: colors.accentPrimary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   permissionBanner: {
     borderColor: colors.warning,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   attentionLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
+    marginRight: spacing.xs,
   },
   attentionText: {
+    flex: 1,
+    minWidth: 0,
     marginLeft: spacing.sm,
   },
   summaryStrip: {
     flexDirection: 'row',
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
     borderColor: colors.border,
-    paddingVertical: spacing.md,
-    marginBottom: spacing.xl,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
   },
   summaryItem: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
+    paddingHorizontal: spacing.xxs,
+  },
+  summaryDivider: {
+    width: 1,
+    backgroundColor: colors.border,
+  },
+  quickActionsBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginBottom: spacing.lg,
+  },
+  quickActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs + 2,
+    minHeight: touchTarget.minHeight,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  quickActionPillPressed: {
+    backgroundColor: colors.bgSecondary,
+  },
+  quickActionPrimary: {
+    backgroundColor: colors.accentPrimary,
+    borderColor: colors.accentPrimary,
+  },
+  quickActionPrimaryPressed: {
+    backgroundColor: colors.accentPrimaryPressed,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -492,9 +648,12 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     marginBottom: spacing.sm,
   },
+  toolsHeader: {
+    marginTop: spacing.lg,
+  },
   taskStack: {
     gap: spacing.sm,
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
   },
   upcomingList: {
     borderTopWidth: 1,
@@ -504,7 +663,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   upcomingRow: {
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     flexDirection: 'row',
@@ -516,10 +675,32 @@ const styles = StyleSheet.create({
   },
   upcomingMain: {
     flex: 1,
+    minWidth: 0,
     marginRight: spacing.sm,
   },
   upcomingBadges: {
     alignItems: 'flex-end',
     gap: spacing.xxs,
+    flexShrink: 0,
+  },
+  toolsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
+  },
+  toolCard: {
+    flex: 1,
+    minWidth: 145,
+    gap: spacing.xxs,
+  },
+  toolIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.xxs,
   },
 });

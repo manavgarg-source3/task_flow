@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
-import { AlertCircle } from 'lucide-react-native';
+import { RefreshCw } from 'lucide-react-native';
 import { colors, radius, spacing } from '../../theme';
 import { AppButton } from './AppButton';
 import { AppText } from './AppText';
@@ -14,7 +14,7 @@ export interface ErrorStateProps {
 }
 
 export const ErrorState: React.FC<ErrorStateProps> = ({
-  title = 'Unable to load data',
+  title = "Couldn't refresh right now",
   message,
   onRetry,
   retryLabel = 'Try Again',
@@ -23,7 +23,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   return (
     <View style={[styles.container, style]} accessibilityRole="alert">
       <View style={styles.iconCircle}>
-        <AlertCircle size={24} color={colors.error} strokeWidth={1.75} />
+        <RefreshCw size={22} color={colors.accentPrimary} strokeWidth={1.75} />
       </View>
       <AppText variant="title" align="center" style={styles.title}>
         {title}
@@ -59,9 +59,9 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: radius.full,
-    backgroundColor: colors.statusRejectedBg,
+    backgroundColor: colors.bgSecondary,
     borderWidth: 1,
-    borderColor: colors.statusRejectedBorder,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,

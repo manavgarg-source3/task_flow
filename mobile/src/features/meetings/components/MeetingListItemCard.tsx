@@ -1,25 +1,39 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Calendar, Clock, Link2, MapPin, Users } from 'lucide-react-native';
+import {
+  Calendar,
+  Clock,
+  Link2,
+  MapPin,
+  MessageSquarePlus,
+  Users,
+} from 'lucide-react-native';
 import { AppCard, AppText } from '../../../components';
 import { MeetingItem } from '../../../types/domain';
 import { colors, spacing } from '../../../theme';
 import {
   formatMeetingDate,
+  formatMeetingDateTime,
   formatMeetingTimeRange,
+  formatSubmissionCountdown,
 } from '../utils/meetingDateTime';
-import { MeetingStatusBadge } from './MeetingStatusBadge';
+import {
+  MeetingStatusBadge,
+  MeetingSubmissionStatusBadge,
+} from './MeetingStatusBadge';
 
 interface Props {
   meeting: MeetingItem;
   onPress: () => void;
   compact?: boolean;
+  showSubmissionMeta?: boolean;
 }
 
 export const MeetingListItemCard: React.FC<Props> = ({
   meeting,
   onPress,
   compact = false,
+  showSubmissionMeta = true,
 }) => {
   const previewNames = meeting.participants
     .slice(0, 2)
@@ -32,6 +46,13 @@ export const MeetingListItemCard: React.FC<Props> = ({
       : extraCount > 0
       ? `${previewNames} +${extraCount}`
       : previewNames;
+
+  const isOpenDiscussion =
+    meeting.status === 'SCHEDULED' && meeting.submissionStatus === 'OPEN';
+  const countdownText = isOpenDiscussion
+    ? formatSubmissionCountdown(meeting.submissionClosesAt)
+    : null;
+  const hasSubmissionWindow = Boolean(meeting.submissionClosesAt);
 
   return (
     <AppCard
@@ -46,11 +67,27 @@ export const MeetingListItemCard: React.FC<Props> = ({
           style={styles.title}>
           {meeting.title}
         </AppText>
-        <MeetingStatusBadge
-          status={meeting.status}
-          isInProgress={meeting.isInProgress}
-        />
+        <View style={styles.badgesCol}>
+          <MeetingStatusBadge
+            status={meeting.status}
+            isInProgress={meeting.isInProgress}
+          />
+        </View>
       </View>
+
+      {showSubmissionMeta &&
+      hasSubmissionWindow &&
+      meeting.submissionStatus &&
+      meeting.status !== 'CANCELLED' ? (
+        <View style={styles.subBadgeRow}>
+          <MeetingSubmissionStatusBadge status={meeting.submissionStatus} />
+          {countdownText ? (
+            <AppText variant="micro" color="success" style={styles.countdown}>
+              {countdownText}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={styles.metaList}>
         <View style={styles.metaRow}>
@@ -77,6 +114,23 @@ export const MeetingListItemCard: React.FC<Props> = ({
             {participantSummary} ({meeting.participantCount})
           </AppText>
         </View>
+
+        {!compact && meeting.submissionClosesAt ? (
+          <View style={styles.metaRow}>
+            <MessageSquarePlus
+              size={14}
+              color={isOpenDiscussion ? colors.success : colors.textSecondary}
+              strokeWidth={1.75}
+            />
+            <AppText
+              variant="micro"
+              color={isOpenDiscussion ? 'success' : 'textSecondary'}
+              numberOfLines={1}
+              style={styles.flexText}>
+              Submissions close: {formatMeetingDateTime(meeting.submissionClosesAt, meeting.timeZone)}
+            </AppText>
+          </View>
+        ) : null}
 
         {!compact && meeting.location ? (
           <View style={styles.metaRow}>
@@ -121,6 +175,20 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: spacing.sm,
+  },
+  badgesCol: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  subBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  countdown: {
+    fontWeight: '600',
   },
   title: {
     flex: 1,

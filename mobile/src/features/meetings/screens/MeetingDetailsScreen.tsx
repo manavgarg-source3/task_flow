@@ -1,18 +1,32 @@
 import React, { useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Linking,
+  Modal,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import DateTimePicker, {
+  DateTimePickerEvent,
+} from '@react-native-community/datetimepicker';
 import {
+  Building2,
   Calendar,
   CheckCircle2,
   Clock,
   ExternalLink,
+  FileBarChart2,
+  Lock,
   MapPin,
+  MessageSquarePlus,
+  RefreshCw,
+  Send,
   Users,
+  X,
   XCircle,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,21 +39,35 @@ import {
   AppText,
   Avatar,
   ConfirmModal,
+  EmptyState,
   ErrorPopupModal,
   ErrorState,
   LoadingState,
 } from '../../../components';
 import {
   useCancelMeetingMutation,
+  useCloseMeetingSubmissionsMutation,
   useCompleteMeetingMutation,
   useMeetingDetail,
+  usePublishMeetingMutation,
+  useReopenMeetingSubmissionsMutation,
 } from '../../../services/hooks';
-import { colors, spacing } from '../../../theme';
+import { colors, radius, shadows, spacing } from '../../../theme';
 import { validateExternalUrl } from '../../../utils/urlValidator';
-import { MeetingStatusBadge } from '../components/MeetingStatusBadge';
+import { AdminSubmissionReviewSection } from '../components/AdminSubmissionReviewSection';
+import {
+  MeetingStatusBadge,
+  MeetingSubmissionStatusBadge,
+  SubmissionReviewStatusBadge,
+  SubmissionTypeBadge,
+} from '../components/MeetingStatusBadge';
 import {
   formatMeetingDate,
+  formatMeetingDateTime,
+  formatMeetingTime,
   formatMeetingTimeRange,
+  formatSubmissionCountdown,
+  toIstIso,
 } from '../utils/meetingDateTime';
 
 export const MeetingDetailsScreen: React.FC = () => {
@@ -53,13 +81,30 @@ export const MeetingDetailsScreen: React.FC = () => {
   const { data, isLoading, error, refetch } = useMeetingDetail(meetingId);
   const cancelMutation = useCancelMeetingMutation(meetingId);
   const completeMutation = useCompleteMeetingMutation(meetingId);
+  const publishMutation = usePublishMeetingMutation(meetingId);
+  const closeSubmissionsMutation = useCloseMeetingSubmissionsMutation(meetingId);
+  const reopenSubmissionsMutation = useReopenMeetingSubmissionsMutation(meetingId);
 
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [completeModalVisible, setCompleteModalVisible] = useState(false);
+  const [publishModalVisible, setPublishModalVisible] = useState(false);
+  const [closeSubModalVisible, setCloseSubModalVisible] = useState(false);
+  const [reopenModalVisible, setReopenModalVisible] = useState(false);
+  const [reopenPickerMode, setReopenPickerMode] = useState<'date' | 'time' | null>(null);
+  const [reopenDateObj, setReopenDateObj] = useState<Date>(
+    () => new Date(Date.now() + 2 * 60 * 60 * 1000),
+  );
+  const [reopenTimeObj, setReopenTimeObj] = useState<Date>(
+    () => new Date(Date.now() + 2 * 60 * 60 * 1000),
+  );
+  const [reopenReason, setReopenReason] = useState('');
+  const [closeSubReason, setCloseSubReason] = useState('');
   const [cancelReason, setCancelReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
 
   const meeting = data?.meeting;
+  const mySubmissions = data?.mySubmissions ?? [];
+  const submissionSummary = data?.submissionSummary;
 
   const handleOpenExternalUrl = async () => {
     if (!meeting?.externalUrl) return;
@@ -75,6 +120,60 @@ export const MeetingDetailsScreen: React.FC = () => {
       await Linking.openURL(check.normalizedUrl);
     } catch {
       setActionError('Unable to open external meeting link on this device.');
+    }
+  };
+
+  const handleConfirmPublish = async () => {
+    setActionError(null);
+    try {
+      await publishMutation.mutateAsync(meetingId);
+      setPublishModalVisible(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to publish meeting.',
+      );
+    }
+  };
+
+  const handleConfirmCloseSubmissions = async () => {
+    setActionError(null);
+    try {
+      await closeSubmissionsMutation.mutateAsync(closeSubReason.trim() || null);
+      setCloseSubModalVisible(false);
+      setCloseSubReason('');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to close submissions.',
+      );
+    }
+  };
+
+  const handleConfirmReopenSubmissions = async () => {
+    setActionError(null);
+    if (reopenReason.trim().length < 3) {
+      setActionError('Please enter a reason (at least 3 characters) to reopen submissions.');
+      return;
+    }
+    const combined = new Date(
+      reopenDateObj.getFullYear(),
+      reopenDateObj.getMonth(),
+      reopenDateObj.getDate(),
+      reopenTimeObj.getHours(),
+      reopenTimeObj.getMinutes(),
+      0,
+      0,
+    );
+    try {
+      await reopenSubmissionsMutation.mutateAsync({
+        reason: reopenReason.trim(),
+        submissionClosesAt: toIstIso(combined),
+      });
+      setReopenModalVisible(false);
+      setReopenReason('');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to reopen submissions.',
+      );
     }
   };
 
@@ -103,6 +202,18 @@ export const MeetingDetailsScreen: React.FC = () => {
     }
   };
 
+  const onReopenPickerChange = (event: DateTimePickerEvent, selected?: Date) => {
+    const mode = reopenPickerMode;
+    if (Platform.OS === 'android') {
+      setReopenPickerMode(null);
+      if (event.type !== 'set' || !selected) return;
+    } else if (!selected) {
+      return;
+    }
+    if (mode === 'date') setReopenDateObj(selected);
+    if (mode === 'time') setReopenTimeObj(selected);
+  };
+
   if (isLoading) {
     return (
       <View style={styles.container}>
@@ -113,18 +224,47 @@ export const MeetingDetailsScreen: React.FC = () => {
   }
 
   if (error || !meeting) {
+    const isMissing = !error || (error as { status?: number })?.status === 404;
     return (
       <View style={styles.container}>
         <AppHeader title="Meeting Details" onBack={() => navigation.goBack()} />
-        <ErrorState
-          message={
-            error instanceof Error ? error.message : 'Unable to load meeting.'
-          }
-          onRetry={refetch}
-        />
+        {isMissing ? (
+          <EmptyState
+            title="Meeting not available"
+            description="This meeting is no longer available or is outside your access scope."
+            actionLabel="Go Back"
+            onAction={() => navigation.goBack()}
+          />
+        ) : (
+          <ErrorState
+            message={
+              error instanceof Error
+                ? error.message
+                : 'Please check your connection and try again.'
+            }
+            onRetry={refetch}
+          />
+        )}
       </View>
     );
   }
+
+  const hasSubmissionWindow = Boolean(
+    meeting.submissionClosesAt ||
+      (meeting.submissionStatus && meeting.submissionStatus !== 'NOT_OPEN'),
+  );
+  const isSubmissionOpen =
+    meeting.status === 'SCHEDULED' && meeting.submissionStatus === 'OPEN';
+  const isSubmissionClosed =
+    meeting.submissionStatus === 'CLOSED' && hasSubmissionWindow;
+  const countdown = isSubmissionOpen
+    ? formatSubmissionCountdown(meeting.submissionClosesAt)
+    : null;
+  const canReopen =
+    isAdmin &&
+    meeting.status === 'SCHEDULED' &&
+    meeting.submissionStatus === 'CLOSED' &&
+    new Date(meeting.startAt).getTime() > Date.now();
 
   return (
     <View style={styles.container}>
@@ -159,6 +299,17 @@ export const MeetingDetailsScreen: React.FC = () => {
             />
           </View>
 
+          {hasSubmissionWindow && meeting.submissionStatus ? (
+            <View style={styles.subBadgeRow}>
+              <MeetingSubmissionStatusBadge status={meeting.submissionStatus} />
+              {countdown ? (
+                <AppText variant="micro" color="success" style={styles.boldText}>
+                  {countdown}
+                </AppText>
+              ) : null}
+            </View>
+          ) : null}
+
           <View style={styles.metaStack}>
             <View style={styles.metaRow}>
               <Calendar size={16} color={colors.accentPrimary} strokeWidth={1.75} />
@@ -177,14 +328,50 @@ export const MeetingDetailsScreen: React.FC = () => {
                 (IST)
               </AppText>
             </View>
+            {meeting.department ? (
+              <View style={styles.metaRow}>
+                <Building2 size={16} color={colors.textSecondary} strokeWidth={1.75} />
+                <AppText variant="caption" color="textSecondary">
+                  Department: {meeting.department.name}
+                </AppText>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.organizerRow}>
             <AppText variant="micro" color="textSecondary">
-              Scheduled by {meeting.createdBy.fullName}
+              Organizer: {meeting.createdBy.fullName}
             </AppText>
           </View>
         </AppCard>
+
+        {/* Draft Banner for Admin */}
+        {isAdmin && meeting.status === 'DRAFT' ? (
+          <AppCard variant="sand" style={styles.card}>
+            <AppText variant="bodyMedium">Draft Meeting — Not Published</AppText>
+            <AppText variant="caption" color="textSecondary">
+              This meeting is currently hidden from employees and no invitations
+              have been sent. Publish when ready to notify participants.
+            </AppText>
+            <View style={styles.adminSecondaryRow}>
+              <AppButton
+                label="Edit Draft"
+                variant="secondary"
+                onPress={() =>
+                  navigation.navigate('EditMeeting', { meetingId: meeting.id })
+                }
+                style={styles.halfBtn}
+              />
+              <AppButton
+                label="Publish Meeting"
+                leftIcon={<Send size={15} color={colors.surface} strokeWidth={2} />}
+                loading={publishMutation.isPending}
+                onPress={() => setPublishModalVisible(true)}
+                style={styles.halfBtn}
+              />
+            </View>
+          </AppCard>
+        ) : null}
 
         {/* Cancelled / Completed Banner */}
         {meeting.status === 'CANCELLED' ? (
@@ -214,8 +401,17 @@ export const MeetingDetailsScreen: React.FC = () => {
           </AppCard>
         ) : null}
 
-        {/* Description / Agenda */}
+        {/* Objective & Description */}
         <AppCard variant="surface" style={styles.card}>
+          {meeting.objective ? (
+            <View style={styles.objectiveBlock}>
+              <AppText variant="caption" color="accentPrimary" style={styles.boldText}>
+                Meeting Objective
+              </AppText>
+              <AppText variant="body">{meeting.objective}</AppText>
+            </View>
+          ) : null}
+
           <AppText variant="title" style={styles.sectionTitle}>
             Description & Agenda
           </AppText>
@@ -225,6 +421,199 @@ export const MeetingDetailsScreen: React.FC = () => {
             {meeting.description || 'No additional agenda notes provided.'}
           </AppText>
         </AppCard>
+
+        {/* Submission Window Details & Actions */}
+        {hasSubmissionWindow ? (
+          <AppCard variant="surface" style={styles.card}>
+            <View style={styles.titleRow}>
+              <View style={styles.partHeader}>
+                <MessageSquarePlus
+                  size={16}
+                  color={colors.accentPrimary}
+                  strokeWidth={1.8}
+                />
+                <AppText variant="title">Agenda Submission Window</AppText>
+              </View>
+              <MeetingSubmissionStatusBadge status={meeting.submissionStatus} />
+            </View>
+
+            {meeting.submissionOpensAt ? (
+              <AppText variant="caption" color="textSecondary">
+                Opens: {formatMeetingDateTime(meeting.submissionOpensAt, meeting.timeZone)}
+              </AppText>
+            ) : null}
+            {meeting.submissionClosesAt ? (
+              <AppText variant="caption" color="textPrimary">
+                Deadline: {formatMeetingDateTime(meeting.submissionClosesAt, meeting.timeZone)}
+              </AppText>
+            ) : null}
+
+            {/* Employee Submission Experience */}
+            {!isAdmin ? (
+              isSubmissionOpen ? (
+                <View style={styles.empSubmissionBox}>
+                  <AppText variant="caption" color="textSecondary">
+                    Share your ideas and discussion points before the submission
+                    deadline.
+                  </AppText>
+                  <AppButton
+                    label="Submit Your Agenda / Suggestion"
+                    onPress={() =>
+                      navigation.navigate('MeetingSubmissionForm', {
+                        meetingId: meeting.id,
+                      })
+                    }
+                  />
+                  <AppButton
+                    label={`My Submissions (${mySubmissions.length})`}
+                    variant="secondary"
+                    onPress={() =>
+                      navigation.navigate('MyMeetingSubmissions', {
+                        meetingId: meeting.id,
+                      })
+                    }
+                  />
+                </View>
+              ) : isSubmissionClosed ? (
+                <View style={styles.closedNoticeBox}>
+                  <AppText variant="bodyMedium" color="textPrimary">
+                    Agenda submissions are now closed.
+                  </AppText>
+                  <AppText variant="caption" color="textSecondary">
+                    {mySubmissions.length > 0
+                      ? 'Your submissions have been recorded and are available to the meeting organizer.'
+                      : 'The submission window has closed. You can still view the meeting details.'}
+                  </AppText>
+                  {mySubmissions.length > 0 ? (
+                    <AppButton
+                      label={`View My Submissions (${mySubmissions.length})`}
+                      variant="secondary"
+                      onPress={() =>
+                        navigation.navigate('MyMeetingSubmissions', {
+                          meetingId: meeting.id,
+                        })
+                      }
+                    />
+                  ) : null}
+                </View>
+              ) : (
+                <AppText variant="caption" color="textSecondary">
+                  {meeting.submissionOpensAt
+                    ? `Submissions open on ${formatMeetingDateTime(
+                        meeting.submissionOpensAt,
+                        meeting.timeZone,
+                      )}.`
+                    : 'Submissions are not yet open for this meeting.'}
+                </AppText>
+              )
+            ) : (
+              /* Admin Window Controls */
+              <View style={styles.adminWindowControls}>
+                {submissionSummary ? (
+                  <AppText variant="caption" color="textSecondary">
+                    Participation: {submissionSummary.submittedEmployees}/
+                    {submissionSummary.totalInvited} employees ·{' '}
+                    {submissionSummary.totalSubmissions} total submission(s)
+                  </AppText>
+                ) : null}
+
+                <View style={styles.adminSecondaryRow}>
+                  {meeting.status !== 'DRAFT' ? (
+                    <AppButton
+                      label="View Report"
+                      variant="secondary"
+                      leftIcon={
+                        <FileBarChart2
+                          size={15}
+                          color={colors.accentPrimary}
+                          strokeWidth={1.8}
+                        />
+                      }
+                      onPress={() =>
+                        navigation.navigate('MeetingReport', {
+                          meetingId: meeting.id,
+                        })
+                      }
+                      style={styles.halfBtn}
+                    />
+                  ) : null}
+
+                  {isSubmissionOpen ? (
+                    <AppButton
+                      label="Close Early"
+                      variant="destructive"
+                      leftIcon={<Lock size={14} color={colors.surface} strokeWidth={2} />}
+                      loading={closeSubmissionsMutation.isPending}
+                      onPress={() => setCloseSubModalVisible(true)}
+                      style={styles.halfBtn}
+                    />
+                  ) : canReopen ? (
+                    <AppButton
+                      label="Reopen Window"
+                      variant="secondary"
+                      leftIcon={
+                        <RefreshCw
+                          size={14}
+                          color={colors.accentPrimary}
+                          strokeWidth={2}
+                        />
+                      }
+                      loading={reopenSubmissionsMutation.isPending}
+                      onPress={() => setReopenModalVisible(true)}
+                      style={styles.halfBtn}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            )}
+          </AppCard>
+        ) : isAdmin && meeting.status !== 'DRAFT' ? (
+          <AppButton
+            label="View Consolidated Report"
+            variant="secondary"
+            leftIcon={
+              <FileBarChart2
+                size={16}
+                color={colors.accentPrimary}
+                strokeWidth={1.8}
+              />
+            }
+            onPress={() =>
+              navigation.navigate('MeetingReport', { meetingId: meeting.id })
+            }
+          />
+        ) : null}
+
+        {/* Employee inline My Submissions preview */}
+        {!isAdmin && mySubmissions.length > 0 ? (
+          <AppCard variant="surface" style={styles.card}>
+            <View style={styles.titleRow}>
+              <AppText variant="title">
+                My Submissions ({mySubmissions.length})
+              </AppText>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  navigation.navigate('MyMeetingSubmissions', {
+                    meetingId: meeting.id,
+                  })
+                }>
+                <AppText variant="caption" color="accentPrimary" style={styles.boldText}>
+                  Manage All
+                </AppText>
+              </Pressable>
+            </View>
+            {mySubmissions.slice(0, 3).map(sub => (
+              <View key={sub.id} style={styles.mySubPreview}>
+                <View style={styles.titleRow}>
+                  <SubmissionTypeBadge type={sub.submissionType} />
+                  <SubmissionReviewStatusBadge status={sub.reviewStatus} />
+                </View>
+                <AppText variant="bodyMedium">{sub.title}</AppText>
+              </View>
+            ))}
+          </AppCard>
+        ) : null}
 
         {/* Location & Link */}
         {meeting.location || meeting.externalUrl ? (
@@ -264,6 +653,11 @@ export const MeetingDetailsScreen: React.FC = () => {
           </AppCard>
         ) : null}
 
+        {/* Admin Submission Overview, Participation Table & Review Queue */}
+        {isAdmin && meeting.status !== 'DRAFT' ? (
+          <AdminSubmissionReviewSection meetingId={meeting.id} />
+        ) : null}
+
         {/* Participants */}
         <AppCard variant="surface" style={styles.card}>
           <View style={styles.partHeader}>
@@ -280,7 +674,7 @@ export const MeetingDetailsScreen: React.FC = () => {
                 <View style={styles.participantInfo}>
                   <AppText variant="bodyMedium">{p.employee.fullName}</AppText>
                   <AppText variant="micro" color="textSecondary">
-                    {p.employee.jobTitle || p.employee.email}
+                    {p.employee.jobTitle || p.employee.email || 'Participant'}
                   </AppText>
                 </View>
               </View>
@@ -288,7 +682,7 @@ export const MeetingDetailsScreen: React.FC = () => {
           </View>
         </AppCard>
 
-        {/* Admin-Only Controls */}
+        {/* Admin-Only Lifecycle Controls */}
         {isAdmin && meeting.status === 'SCHEDULED' ? (
           <View style={styles.adminControls}>
             <AppButton
@@ -315,13 +709,128 @@ export const MeetingDetailsScreen: React.FC = () => {
             </View>
           </View>
         ) : null}
+
+        {isAdmin && meeting.status === 'DRAFT' ? (
+          <AppButton
+            label="Cancel Draft Meeting"
+            variant="destructive"
+            loading={cancelMutation.isPending}
+            onPress={() => setCancelModalVisible(true)}
+          />
+        ) : null}
       </ScrollView>
+
+      {/* Publish Draft Modal */}
+      <ConfirmModal
+        visible={publishModalVisible}
+        title="Publish Meeting"
+        message={`Publishing "${meeting.title}" will send in-app notifications and email invitations to all ${meeting.participantCount} selected participant(s).`}
+        confirmLabel="Publish Meeting"
+        onConfirm={handleConfirmPublish}
+        onCancel={() => setPublishModalVisible(false)}
+      />
+
+      {/* Close Submissions Early Modal */}
+      <ConfirmModal
+        visible={closeSubModalVisible}
+        title="Close Submissions Early"
+        message="Closing the submission window immediately stops new employee submissions, generates the consolidated report, and notifies participants."
+        confirmLabel="Close Submissions"
+        destructive
+        onConfirm={handleConfirmCloseSubmissions}
+        onCancel={() => {
+          setCloseSubModalVisible(false);
+          setCloseSubReason('');
+        }}>
+        <AppInput
+          label="Reason (Optional)"
+          placeholder="e.g., All participants submitted"
+          value={closeSubReason}
+          onChangeText={setCloseSubReason}
+        />
+      </ConfirmModal>
+
+      {/* Reopen Submissions Modal */}
+      <Modal
+        visible={reopenModalVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setReopenModalVisible(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.centerBackdrop}>
+          <View style={[styles.reopenCard, shadows.sheet]}>
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}>
+              <View style={styles.titleRow}>
+                <AppText variant="title">Reopen Submission Window</AppText>
+                <Pressable onPress={() => setReopenModalVisible(false)} hitSlop={8}>
+                  <X size={18} color={colors.textPrimary} />
+                </Pressable>
+              </View>
+              <AppInput
+                label="Reason (Required)"
+                placeholder="Explain why the submission window is being reopened"
+                value={reopenReason}
+                onChangeText={setReopenReason}
+                multiline
+              />
+              <View style={styles.adminSecondaryRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setReopenPickerMode('date')}
+                  style={[styles.pickerBtn, styles.halfBtn]}>
+                  <AppText variant="micro" color="textSecondary">New Deadline Date</AppText>
+                  <AppText variant="caption">
+                    {formatMeetingDate(toIstIso(reopenDateObj))}
+                  </AppText>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setReopenPickerMode('time')}
+                  style={[styles.pickerBtn, styles.halfBtn]}>
+                  <AppText variant="micro" color="textSecondary">New Deadline Time</AppText>
+                  <AppText variant="caption">
+                    {formatMeetingTime(toIstIso(reopenTimeObj))}
+                  </AppText>
+                </Pressable>
+              </View>
+
+              {reopenPickerMode ? (
+                <DateTimePicker
+                  value={reopenPickerMode === 'date' ? reopenDateObj : reopenTimeObj}
+                  mode={reopenPickerMode}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  onChange={onReopenPickerChange}
+                />
+              ) : null}
+
+              <View style={styles.adminSecondaryRow}>
+                <AppButton
+                  label="Cancel"
+                  variant="secondary"
+                  onPress={() => setReopenModalVisible(false)}
+                  style={styles.halfBtn}
+                />
+                <AppButton
+                  label="Reopen"
+                  loading={reopenSubmissionsMutation.isPending}
+                  onPress={handleConfirmReopenSubmissions}
+                  style={styles.halfBtn}
+                />
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* Cancel Modal */}
       <ConfirmModal
         visible={cancelModalVisible}
         title="Cancel Meeting"
-        message="Cancelled meetings remain visible in calendar history with a Cancelled status."
+        message="Cancelled meetings remain visible in history with a Cancelled status and preserve any existing submissions."
         confirmLabel="Cancel Meeting"
         destructive
         onConfirm={handleConfirmCancel}
@@ -355,81 +864,63 @@ export const MeetingDetailsScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bgPrimary,
-  },
-  content: {
-    padding: spacing.md,
-    gap: spacing.md,
-  },
-  card: {
-    gap: spacing.sm,
-  },
-  errorBanner: {
-    borderColor: colors.error,
-    backgroundColor: '#F6E5E2',
-  },
+  container: { flex: 1, backgroundColor: colors.bgPrimary },
+  content: { padding: spacing.md, gap: spacing.md },
+  card: { gap: spacing.sm },
+  errorBanner: { borderColor: colors.error, backgroundColor: '#F6E5E2' },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  title: {
-    flex: 1,
-    color: colors.textPrimary,
-  },
-  metaStack: {
-    gap: 6,
-    marginTop: spacing.xs,
-  },
-  metaRow: {
+  title: { flex: 1, color: colors.textPrimary },
+  subBadgeRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.xs,
   },
-  flexText: {
-    flex: 1,
-  },
+  boldText: { fontWeight: '600' },
+  metaStack: { gap: 6, marginTop: spacing.xs },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  flexText: { flex: 1 },
   organizerRow: {
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingTop: spacing.xs,
     marginTop: spacing.xs,
   },
-  cancelledCard: {
-    borderColor: '#E4BCB6',
-    backgroundColor: '#F6E5E2',
+  cancelledCard: { borderColor: '#E4BCB6', backgroundColor: '#F6E5E2' },
+  completedCard: { borderColor: '#B8D0BC', backgroundColor: '#E7EFE8' },
+  bannerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  bannerDesc: { marginTop: 4 },
+  objectiveBlock: {
+    paddingBottom: spacing.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    gap: 2,
   },
-  completedCard: {
-    borderColor: '#B8D0BC',
-    backgroundColor: '#E7EFE8',
-  },
-  bannerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  sectionTitle: { color: colors.textPrimary },
+  empSubmissionBox: { gap: spacing.xs, marginTop: spacing.xs },
+  closedNoticeBox: {
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgSecondary,
     gap: spacing.xs,
   },
-  bannerDesc: {
-    marginTop: 4,
+  adminWindowControls: { gap: spacing.sm, marginTop: spacing.xs },
+  mySubPreview: {
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgPrimary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 4,
   },
-  sectionTitle: {
-    color: colors.textPrimary,
-  },
-  linkActionWrap: {
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-  },
-  partHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  participantList: {
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
+  linkActionWrap: { gap: spacing.xs, marginTop: spacing.xs },
+  partHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  participantList: { gap: spacing.sm, marginTop: spacing.xs },
   participantRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -438,18 +929,28 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  participantInfo: {
+  participantInfo: { flex: 1 },
+  adminControls: { gap: spacing.sm, marginTop: spacing.xs },
+  adminSecondaryRow: { flexDirection: 'row', gap: spacing.sm },
+  halfBtn: { flex: 1 },
+  centerBackdrop: {
     flex: 1,
+    backgroundColor: 'rgba(41, 42, 38, 0.5)',
+    justifyContent: 'center',
+    padding: spacing.md,
   },
-  adminControls: {
+  reopenCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
     gap: spacing.sm,
-    marginTop: spacing.xs,
   },
-  adminSecondaryRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  halfBtn: {
-    flex: 1,
+  pickerBtn: {
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgPrimary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 2,
   },
 });

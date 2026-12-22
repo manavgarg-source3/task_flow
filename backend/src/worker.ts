@@ -6,6 +6,7 @@ import { logger } from './utils/logger';
 import { runDeadlineScan } from './worker/deadlineScheduler';
 import { runMonthlyReportCron } from './worker/monthlyReportWorker';
 import { runMeetingReminderCycle } from './worker/meetingReminderWorker';
+import { runMeetingSubmissionWindowCycle } from './worker/meetingSubmissionWindowWorker';
 import { runOutboxCycle } from './worker/outboxWorker';
 import { runPersonalRecurrenceCycle } from './worker/personalRecurrenceWorker';
 import { runPersonalReminderCycle } from './worker/personalReminderWorker';
@@ -99,6 +100,19 @@ async function startWorker(): Promise<void> {
     });
   }, env.MEETING_REMINDER_POLL_INTERVAL_MS);
 
+  const meetingSubmissionTimer = setInterval(() => {
+    if (shuttingDown) return;
+    runMeetingSubmissionWindowCycle({
+      emailProvider,
+      pushProvider,
+      orgTimezone: env.ORG_TIMEZONE,
+      reminderMinutes: env.MEETING_SUBMISSION_REMINDER_MINUTES,
+      dispatchOutbox: false,
+    }).catch((err: unknown) => {
+      logger.error({ err }, 'Meeting submission window worker cycle failed');
+    });
+  }, env.MEETING_SUBMISSION_POLL_INTERVAL_MS);
+
   logger.info(
     {
       outboxPollMs: env.OUTBOX_POLL_INTERVAL_MS,
@@ -106,6 +120,7 @@ async function startWorker(): Promise<void> {
       personalRecurrenceCronMs: env.PERSONAL_RECURRENCE_CRON_INTERVAL_MS,
       personalReminderPollMs: env.PERSONAL_REMINDER_POLL_INTERVAL_MS,
       meetingReminderPollMs: env.MEETING_REMINDER_POLL_INTERVAL_MS,
+      meetingSubmissionPollMs: env.MEETING_SUBMISSION_POLL_INTERVAL_MS,
       orgTimezone: env.ORG_TIMEZONE,
     },
     'TaskFlow background worker started',
@@ -122,6 +137,7 @@ async function startWorker(): Promise<void> {
     clearInterval(monthlyReportTimer);
     clearInterval(presenceExpiryTimer);
     clearInterval(meetingReminderTimer);
+    clearInterval(meetingSubmissionTimer);
     await disconnectPrisma();
     process.exit(0);
   };

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { BarChart3, FileText, FolderCog, Plus, Repeat } from 'lucide-react-native';
+import { BarChart3, CheckSquare, FileText, FolderCog, Plus, Repeat } from 'lucide-react-native';
 import { useAppSelector } from '../../../app/store';
 import {
   AppButton,
@@ -103,6 +103,15 @@ export const PersonalProductivityScreen: React.FC = () => {
             Independent from organization-assigned tasks and Admin reporting.
           </AppText>
         </View>
+
+        <AppButton
+          label="My Day Checklist"
+          variant="secondary"
+          leftIcon={
+            <CheckSquare size={16} color={colors.accentSage} strokeWidth={1.85} />
+          }
+          onPress={() => navigation.navigate('MyDay')}
+        />
 
         <View style={styles.actionRow}>
           <AppButton

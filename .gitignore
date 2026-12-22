@@ -25,3 +25,10 @@ a.out
 *.keystore
 !debug.keystore
 **/.bundle/
+
+# Generated database transfer exports, CSV data, staging & import reports
+**/database-transfers/*
+!**/database-transfers/.gitkeep
+**/database-transfers/**/storage-manifest.json
+*.csv
+!backend/scripts/**/fixtures/*.csv

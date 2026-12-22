@@ -114,6 +114,7 @@ export async function processOutboxRecord(
           recipientName: String(payload.recipientName ?? 'Team Member'),
           meetingTitle: String(payload.meetingTitle ?? payload.title ?? 'Meeting'),
           description: payload.description ? String(payload.description) : null,
+          objective: payload.objective ? String(payload.objective) : null,
           dateLabel: String(payload.dateLabel ?? ''),
           timeRangeLabel: String(payload.timeRangeLabel ?? ''),
           timeZone: String(payload.timeZone ?? 'UTC'),
@@ -135,6 +136,14 @@ export async function processOutboxRecord(
           reminderLeadLabel: payload.reminderLeadLabel
             ? String(payload.reminderLeadLabel)
             : null,
+          submissionDeadlineLabel: payload.submissionDeadlineLabel
+            ? String(payload.submissionDeadlineLabel)
+            : null,
+          reopenReason: payload.reopenReason ? String(payload.reopenReason) : null,
+          reportSummary:
+            payload.reportSummary && typeof payload.reportSummary === 'object'
+              ? (payload.reportSummary as MeetingEmailTemplateInput['reportSummary'])
+              : null,
         });
         await deps.emailProvider.sendEmail({
           to,
@@ -338,7 +347,9 @@ export async function processOutboxRecord(
 
         const isRemovalOrCancel =
           record.eventType === 'MEETING_CANCELLED' ||
-          record.eventType === 'MEETING_PARTICIPANT_REMOVED';
+          record.eventType === 'MEETING_PARTICIPANT_REMOVED' ||
+          record.eventType === 'MEETING_SUBMISSION_CLOSED' ||
+          record.eventType === 'MEETING_REPORT_READY';
         const hasMeetingMembership =
           meeting !== null &&
           (meeting.createdById === record.userId ||

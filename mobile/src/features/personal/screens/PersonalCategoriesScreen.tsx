@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Edit3, Lock, Plus, Trash2 } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppButton,
   AppCard,
@@ -9,6 +17,7 @@ import {
   AppInput,
   AppText,
   ConfirmModal,
+  EmptyState,
   ErrorState,
   LoadingState,
 } from '../../../components';
@@ -19,7 +28,7 @@ import {
   usePersonalCategories,
   useUpdatePersonalCategoryMutation,
 } from '../../../services/hooks';
-import { colors, radius, spacing } from '../../../theme';
+import { colors, radius, spacing, touchTarget } from '../../../theme';
 import { PersonalTaskCategoryRecord } from '../../../types/domain';
 
 const COLOR_SWATCHES = [
@@ -119,6 +128,8 @@ export const PersonalCategoriesScreen: React.FC = () => {
     }
   };
 
+  const insets = useSafeAreaInsets();
+
   return (
     <View style={styles.root}>
       <AppHeader
@@ -127,7 +138,15 @@ export const PersonalCategoriesScreen: React.FC = () => {
         onBack={() => navigation.goBack()}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, spacing.md) + spacing.lg },
+          ]}>
         <AppCard variant="surface" style={styles.formCard}>
           <AppText variant="h2" style={styles.formHeading}>
             {editingCat ? `Edit "${editingCat.name}"` : 'New Category'}
@@ -218,6 +237,11 @@ export const PersonalCategoriesScreen: React.FC = () => {
             message="Tap retry to reload your personal categories."
             onRetry={refetch}
           />
+        ) : (categories ?? []).length === 0 ? (
+          <EmptyState
+            title="No categories yet"
+            description="Create a category above to organize your personal tasks."
+          />
         ) : (
           <View style={styles.list}>
             {(categories ?? []).map(cat => (
@@ -268,7 +292,8 @@ export const PersonalCategoriesScreen: React.FC = () => {
             ))}
           </View>
         )}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <ConfirmModal
         visible={Boolean(deleteTarget)}
@@ -285,11 +310,17 @@ export const PersonalCategoriesScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bgPrimary },
-  content: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  flex: { flex: 1 },
+  content: { padding: spacing.lg },
   formCard: { marginBottom: spacing.lg },
   formHeading: { marginBottom: spacing.sm },
   label: { marginTop: spacing.sm, marginBottom: spacing.xs },
-  swatchesRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.xs },
+  swatchesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
   swatch: {
     width: 28,
     height: 28,
@@ -353,7 +384,9 @@ const styles = StyleSheet.create({
   },
   defaultText: { marginLeft: 3 },
   rowIconBtn: {
-    padding: spacing.xs,
-    marginLeft: spacing.xs,
+    minWidth: touchTarget.minHeight,
+    minHeight: touchTarget.minHeight,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

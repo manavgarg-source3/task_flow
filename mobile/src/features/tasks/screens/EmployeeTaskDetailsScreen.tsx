@@ -9,8 +9,9 @@ import {
   AppCard,
   AppHeader,
   AppText,
-  ErrorState,
+  EmptyState,
   LinkCard,
+  LoadingState,
   PriorityPill,
   StatusPill,
   SubmissionVersionCard,
@@ -40,7 +41,7 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
 
   const taskId: string = route.params.taskId;
   const user = useAppSelector(state => state.auth.user);
-  const { data: task } = useEmployeeTaskDetail(taskId);
+  const { data: task, isLoading } = useEmployeeTaskDetail(taskId);
   const startTaskMutation = useStartTaskMutation(taskId);
 
   const employeeId = user?.id ?? '';
@@ -57,15 +58,24 @@ export const EmployeeTaskDetailsScreen: React.FC = () => {
     [task],
   );
 
+  if (isLoading) {
+    return (
+      <View style={styles.root}>
+        <AppHeader title="Task Details" onBack={() => navigation.goBack()} />
+        <LoadingState rows={4} />
+      </View>
+    );
+  }
+
   if (!task) {
     return (
       <View style={styles.root}>
         <AppHeader title="Task Details" onBack={() => navigation.goBack()} />
-        <ErrorState
+        <EmptyState
           title="Task unavailable"
-          message="This task could not be found or is no longer assigned to you."
-          onRetry={() => navigation.goBack()}
-          retryLabel="Go Back"
+          description="This task is no longer assigned to you or has been removed."
+          actionLabel="Go Back"
+          onAction={() => navigation.goBack()}
         />
       </View>
     );

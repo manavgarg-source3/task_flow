@@ -65,7 +65,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({
             {task.referenceLinksCount ? (
               <View style={styles.metaItem}>
                 <Link2 size={13} color={colors.textSecondary} strokeWidth={1.75} />
-                <AppText variant="micro" color="textSecondary" style={styles.metaText}>
+                <AppText
+                  variant="micro"
+                  color="textSecondary"
+                  numberOfLines={1}
+                  style={styles.metaText}>
                   {task.referenceLinksCount} {task.referenceLinksCount === 1 ? 'link' : 'links'}
                 </AppText>
               </View>
@@ -77,14 +81,22 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           {task.isOverdue ? (
             <View style={styles.overdueTag}>
               <Clock size={13} color={colors.error} strokeWidth={1.75} />
-              <AppText variant="micro" color="error" style={styles.overdueText}>
+              <AppText
+                variant="micro"
+                color="error"
+                numberOfLines={1}
+                style={styles.overdueText}>
                 {task.overdueLabel ?? 'Overdue'}
               </AppText>
             </View>
           ) : (
             <View style={styles.metaItem}>
               <Calendar size={13} color={colors.textSecondary} strokeWidth={1.75} />
-              <AppText variant="micro" color="textSecondary" style={styles.metaText}>
+              <AppText
+                variant="micro"
+                color="textSecondary"
+                numberOfLines={1}
+                style={styles.metaText}>
                 Due {task.submissionDeadline}
               </AppText>
             </View>
@@ -115,13 +127,16 @@ const styles = StyleSheet.create({
   },
   footerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.xs,
   },
   assigneeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    minWidth: 110,
     marginRight: spacing.xs,
   },
   assigneeName: {
@@ -131,23 +146,29 @@ const styles = StyleSheet.create({
   metaLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
   },
   metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
   },
   metaText: {
     marginLeft: spacing.xxs,
+    flexShrink: 1,
   },
   deadlineRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
   },
   overdueTag: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
   },
   overdueText: {
     marginLeft: spacing.xxs,
+    flexShrink: 1,
   },
 });

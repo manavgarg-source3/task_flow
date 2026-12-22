@@ -22,9 +22,11 @@ export type AdminStackParamList = {
   AssignmentGroupDetails: { groupId: string };
   SubmissionReview: { taskId: string };
   MeetingCalendar: { initialDate?: string } | undefined;
+  AdminMeetings: undefined;
   ScheduleMeeting: { initialDate?: string } | undefined;
   EditMeeting: { meetingId: string };
   MeetingDetails: { meetingId: string };
+  MeetingReport: { meetingId: string };
   AddEmployee: undefined;
   EmployeeDetails: { employeeId: string };
   EmployeePerformance: { employeeId: string };
@@ -38,6 +40,7 @@ export type AdminStackParamList = {
   CallEmployee: { preselectedEmployeeId?: string } | undefined;
   NotificationCenter: undefined;
   PersonalProductivity: undefined;
+  MyDay: undefined;
   PersonalTaskList: { initialView?: import('../../services/personalTasksService').PersonalTaskViewFilter } | undefined;
   PersonalTaskForm: { taskId?: string; recurrenceOnly?: boolean } | undefined;
   PersonalTaskDetails: { taskId: string };
@@ -89,6 +92,7 @@ export type EmployeeStackParamList = {
   RejectedTasks: undefined;
   BuzzerCall: { buzzerId?: string } | undefined;
   PersonalProductivity: undefined;
+  MyDay: undefined;
   PersonalTaskList: { initialView?: import('../../services/personalTasksService').PersonalTaskViewFilter } | undefined;
   PersonalTaskForm: { taskId?: string; recurrenceOnly?: boolean } | undefined;
   PersonalTaskDetails: { taskId: string };
@@ -100,7 +104,14 @@ export type EmployeeStackParamList = {
   EmployeeBreakHistory: undefined;
   MyTeams: undefined;
   MeetingCalendar: { initialDate?: string } | undefined;
+  EmployeeMeetings: undefined;
   MeetingDetails: { meetingId: string };
+  MeetingSubmissionForm: {
+    meetingId: string;
+    submissionId?: string;
+    initialSubmission?: import('../../types/domain').MeetingSubmissionItem;
+  };
+  MyMeetingSubmissions: { meetingId: string };
   ChatInbox: { initialFilter?: 'ALL' | 'UNREAD' | 'DIRECT' | 'TASK' } | undefined;
   DirectChat: {
     conversationId?: string;

@@ -261,10 +261,38 @@ export async function rejectTaskSubmission(
 export async function getAdminActivity(page: number = 1, limit: number = 20) {
   const res = await apiClient.get<{
     success: boolean;
-    data: { items: unknown[] };
+    data: {
+      activities?: Array<{
+        id: string;
+        type?: string;
+        summary?: string;
+        createdAt?: string;
+        actorName?: string;
+        taskId?: string;
+        taskTitle?: string;
+        status?: TaskStatus;
+        timestampLabel?: string;
+        actor?: { id?: string; fullName?: string; role?: string } | null;
+        task?: { id?: string; title?: string; status?: TaskStatus } | null;
+      }>;
+      items?: Array<Record<string, unknown>>;
+    };
     meta?: { page: number; limit: number; total: number; totalPages: number };
   }>('/admin/activity', { params: { page, limit } });
-  return res.data.data;
+
+  const rawItems = res.data.data?.activities ?? res.data.data?.items ?? [];
+  const items = rawItems.map((raw: any) => ({
+    ...raw,
+    actorName: raw.actorName ?? raw.actor?.fullName ?? 'System',
+    taskId: raw.taskId ?? raw.task?.id,
+    taskTitle: raw.taskTitle ?? raw.task?.title,
+    status: raw.status ?? raw.task?.status,
+    timestampLabel:
+      raw.timestampLabel ??
+      (raw.createdAt ? formatShortDateTime(raw.createdAt) : ''),
+  }));
+
+  return { items, meta: res.data.meta };
 }
 
 export async function getEmployeeDashboard() {
